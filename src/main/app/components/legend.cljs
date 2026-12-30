@@ -11,7 +11,8 @@
 (def ^:private padding 8)
 (def ^:private swatch-size 10)
 
-(defn- legend-height
+(defn legend-height
+  "Returns the height in pixels of a legend showing `sections`."
   [sections collapsed?]
   (if collapsed?
     (+ header-height 2)
@@ -30,14 +31,15 @@
 
   Props:
   - `:svg-ref`                 - ref to the SVG element, for coordinate conversion
-  - `:svg-width`, `:svg-height` - SVG size in pixels, used to bound dragging
+  - `:svg-width`               - SVG width in pixels, used to bound dragging
+  - `:max-y`                   - lowest top edge the legend can be dragged to
   - `:title`                   - header text
   - `:sections`                - sections from [[app.color/build-legend-sections]]
   - `:position`, `:set-position!`   - top-left `{:x :y}`; set to a default when nil
   - `:collapsed?`, `:set-collapsed!` - whether only the header is shown
   - `:labels`, `:set-labels!`  - label overrides, `{color-hex -> label}`
   - `:on-close`                - called when the close button is clicked"
-  [{:keys [svg-ref svg-width svg-height
+  [{:keys [svg-ref svg-width max-y
            title sections
            position set-position!
            collapsed? set-collapsed!
@@ -48,7 +50,6 @@
         pos-y (or y 0)
         legend-h (legend-height sections collapsed?)
         max-x (max 0 (+ (or svg-width 0) legend-width))
-        max-y (max 0 (- (or svg-height 0) legend-h))
         [editing-color set-editing-color!] (uix/use-state nil)
         [editing-text set-editing-text!] (uix/use-state "")
         start-drag

@@ -7,7 +7,7 @@
   out and passes plain props to the rendering components below it."
   (:require [uix.core :as uix :refer [defui $]]
             [app.state :as state]
-            [app.layout :refer [LAYOUT compute-col-gaps]]
+            [app.layout :refer [LAYOUT compute-col-gaps legend-placement]]
             [app.tree :as tree]
             [app.color :as color]
             [app.components.tree :refer [PhylogeneticTree]]
@@ -17,7 +17,7 @@
             [app.components.grid :refer [MetadataGrid]]
             [app.components.resizable-panel :refer [ResizablePanel]]
             [app.components.selection-bar :refer [SelectionBar]]
-            [app.components.legend :refer [FloatingLegend legend-width]]
+            [app.components.legend :refer [FloatingLegend legend-height legend-width]]
             [clojure.string :as str]
             [app.util :as util]))
 
@@ -205,7 +205,6 @@
                            (max 0 left-shift)
                            100)
         svg-width       (max base-svg-width (or legend-right-edge 0))
-        svg-height      (+ tree-height 100)
 
         color-by-map (uix/use-memo
                       (fn []
@@ -231,6 +230,16 @@
                             [legend-auto field-label highlights legend-labels])
         legend-sections sections
         show-legend? (boolean legend-visible?)
+
+        ;; Height of the viewport area below the sticky header
+        [visible-height set-visible-height!] (uix/use-state 0)
+        canvas-height (+ tree-height 100)
+        legend-layout (when show-legend?
+                        (legend-placement {:canvas-height canvas-height
+                                           :visible-height visible-height
+                                           :legend-height (legend-height legend-sections legend-collapsed?)
+                                           :y (:y legend-pos)}))
+        svg-height (or (:svg-height legend-layout) canvas-height)
 
         _auto-show-legend
         (uix/use-effect
@@ -324,8 +333,25 @@
          (fn [] (update-panel-max-height))
          [active-cols update-panel-max-height])
 
-        ;; ---- Box (lasso) selection state ----
         svg-ref                (uix/use-ref nil)
+
+        ;; Track the visible height as the window or the panels below resize
+        _visible-height-effect
+        (uix/use-effect
+         (fn []
+           (let [^js viewport @viewport-ref
+                 measure (fn []
+                           (when-let [^js svg @svg-ref]
+                             (let [svg-top (+ (- (.-top (.getBoundingClientRect svg))
+                                                 (.-top (.getBoundingClientRect viewport)))
+                                              (.-scrollTop viewport))]
+                               (set-visible-height! (max 0 (js/Math.floor (- (.-clientHeight viewport) svg-top)))))))
+                 observer (js/ResizeObserver. measure)]
+             (.observe observer viewport)
+             (fn [] (.disconnect observer))))
+         [])
+
+        ;; ---- Box (lasso) selection state ----
         [drag-rect set-drag-rect!] (uix/use-state nil) ;; {:x1 :y1 :x2 :y2} during drag
 
         handle-svg-mousedown
@@ -392,7 +418,8 @@
                    :width svg-width
                    :height svg-height
                    :on-mouse-down handle-svg-mousedown
-                   :style {:cursor (when drag-rect "crosshair")}}
+                   :style {:display "block" ;; no inline baseline gap below the SVG
+                           :cursor (when drag-rect "crosshair")}}
              ($ :g {:transform (str "translate(" left-shift ", 0)")}
                 ;; Scale bar + reference label, both inside the padded group so
                 ;; they share the same x/y coordinate space.
@@ -473,10 +500,11 @@
              (when show-legend?
                ($ FloatingLegend {:svg-ref svg-ref
                                   :svg-width svg-width
-                                  :svg-height svg-height
+                                  :max-y (:max-y legend-layout)
                                   :title "Legend"
                                   :sections legend-sections
-                                  :position legend-pos
+                                  :position (when legend-pos
+                                              (assoc legend-pos :y (:y legend-layout)))
                                   :set-position! (state/setter :legend-pos)
                                   :collapsed? legend-collapsed?
                                   :set-collapsed! (state/setter :legend-collapsed?)

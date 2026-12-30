@@ -292,7 +292,7 @@ Custom `test.check` generators for recursive and domain specs live in `src/dev/a
 |-----------|---------|
 | `app.core` | Thin app shell — mounts root component, provides `init` / `re-render` entry points |
 | `app.state` | The state atom, `fields` declarations, `use-app-state` hook, transitions, export/import |
-| `app.layout` | `LAYOUT` constant and `compute-col-gaps` — spacing, padding, marker sizes used across all component namespaces |
+| `app.layout` | `LAYOUT` constant (spacing, padding, marker sizes used across all component namespaces), `compute-col-gaps`, and `legend-placement` |
 | `app.tree` | Pure tree layout functions (`position-tree`, `enrich-leaves`, `reroot-on-branch`, `ladderize`, `leaves-in-rect`, etc.) |
 | `app.newick` | Recursive descent Newick parser |
 | `app.csv` | CSV/TSV parsing with column metadata and data type detection |
