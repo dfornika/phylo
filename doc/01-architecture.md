@@ -286,62 +286,6 @@ Custom `test.check` generators for recursive and domain specs live in `src/dev/a
 
 **Important:** `clojure.test.check` is only on the `:dev` and `:test` classpath aliases. Never require it from namespaces under `src/main/`.
 
-## TSX Component Extraction (Work in Progress)
-
-Pure rendering components are being translated from UIx (ClojureScript) into TypeScript/TSX. The rationale is twofold:
-
-1. **Portability** — TSX components can be consumed by any React project, not just ClojureScript apps.
-2. **Storybook testing** — TSX components can be rendered and tested in isolation using [Storybook](https://storybook.js.org).
-
-**This is a work in progress.** The UIx implementations in the `app.components.*` namespaces remain the canonical versions. TSX counterparts live in `src/tsx/components/` and are compiled to `src/gen/` (gitignored build artifacts). The two implementations are kept in sync, and the ClojureScript layer can import either version.
-
-### Design Principle
-
-TSX components are **pure functions of their props** — they have no implicit dependencies on layout constants, or application state. All rendering parameters are threaded through from the ClojureScript layer, which remains the single source of truth for state management and layout configuration.
-
-### Current Status
-
-| Component | UIx (canonical) | Namespace | TSX |
-|-----------|:-:|-----------|:-:|
-| `Branch` | ✓ | `app.components.tree` | ✓ |
-| `TreeNode` | ✓ | `app.components.tree` | ✓ |
-| `PixelGrid` | ✓ | `app.components.viewer` | ✓ |
-| `ScaleGridlines` | ✓ | `app.components.viewer` | — |
-| `PhylogeneticTree` | ✓ (thin SVG wrapper) | `app.components.tree` | — |
-| `MetadataColumn` | ✓ | `app.components.metadata` | — |
-| `MetadataTable` | ✓ | `app.components.metadata` | — |
-| `StickyHeader` | ✓ | `app.components.metadata` | — |
-| `Toolbar` | ✓ (stateful) | `app.components.toolbar` | — (stays in CLJS) |
-| `SelectionBar` | ✓ (stateful) | `app.components.selection_bar` | — (stays in CLJS) |
-| `MetadataGrid` | ✓ (stateful) | `app.components.grid` | — (stays in CLJS) |
-| `ResizablePanel` | ✓ (stateful) | `app.components.resizable_panel` | — (stays in CLJS) |
-| `TreeViewer` | ✓ (layout shell) | `app.components.viewer` | — (stays in CLJS) |
-| `TreeContainer` | ✓ (derives data from state) | `app.components.viewer` | — (stays in CLJS) |
-
-### Build Pipeline
-
-```
-src/tsx/          TSX source files (version-controlled)
-    └── components/
-        ├── types.ts        Shared interfaces (PositionedNode, etc.)
-        ├── Branch.tsx      SVG branch lines
-        └── TreeNode.tsx    Recursive tree node renderer
-        ↓ npm run tsx:build (tsc)
-src/gen/          Compiled JS + .d.ts (gitignored)
-    └── components/
-        ├── Branch.js
-        ├── TreeNode.js
-        └── ...
-```
-
-shadow-cljs picks up the compiled JS from `src/gen/` (on the classpath). To import from ClojureScript:
-
-```clojure
-(:require ["/components/Branch" :refer (Branch)])
-```
-
-UIx's `$` macro auto-converts kebab-case props to camelCase for non-UIx components, so `:parent-x` becomes `parentX` — matching the TSX interfaces.
-
 ## Namespaces
 
 | Namespace | Purpose |
