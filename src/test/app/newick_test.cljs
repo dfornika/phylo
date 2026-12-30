@@ -63,6 +63,14 @@
     (let [result (newick/newick->map "(A,B)")]
       (is (= 2 (count (:children result)))))))
 
+(deftest parse-newick-file-contents
+  (testing "Ignores whitespace around the tree, including after the semicolon"
+    (is (= (newick/newick->map "(A:1,B:2)R;")
+           (newick/parse-newick "\n (A:1,B:2)R;\n"))))
+  (testing "Blank contents are not a tree"
+    (is (nil? (newick/parse-newick nil)))
+    (is (nil? (newick/parse-newick " \n")))))
+
 ;; ===== Output structure =====
 
 (deftest output-always-has-required-keys
@@ -91,7 +99,6 @@
                       (count-tips tree))]
       (is (= 25 tip-count)))))
 
-
 ;; ===== Round-trip =====
 
 (deftest map->newick-simple
@@ -104,8 +111,8 @@
 (deftest map->newick-no-lengths
   (testing "Tree without branch lengths"
     (is (= "(A,B);" (newick/map->newick {:name nil :branch-length nil
-                                          :children [{:name "A" :branch-length nil :children []}
-                                                     {:name "B" :branch-length nil :children []}]})))))
+                                         :children [{:name "A" :branch-length nil :children []}
+                                                    {:name "B" :branch-length nil :children []}]})))))
 
 (deftest map->newick-round-trip
   (testing "newick->map then map->newick round-trips"

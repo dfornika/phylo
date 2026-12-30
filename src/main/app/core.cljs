@@ -14,14 +14,10 @@
 ;; ===== App Shell =====
 
 (defui app
-  "Root application component.
-
-  Wraps the component tree with [[state/AppStateProvider]] so all
-  descendants can access shared state via context."
+  "Root application component."
   []
-  ($ state/AppStateProvider
-     ($ TreeContainer {:width-px 1200
-                       :component-height-px nil})))
+  ($ TreeContainer {:width-px 1200
+                    :component-height-px nil}))
 
 (defonce root
   (when (exists? js/document)
@@ -67,6 +63,6 @@
 (defn ^:dev/after-load re-render
   "Hot-reload hook called by shadow-cljs after code changes.
   Re-renders from root so that new component definitions take effect.
-  State is preserved because it lives in `defonce` atoms in [[app.state]]."
+  State is preserved because it lives in the `defonce` atom [[app.state/!state]]."
   []
   (render))

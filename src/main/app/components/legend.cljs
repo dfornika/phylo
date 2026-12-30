@@ -1,10 +1,8 @@
 (ns app.components.legend
   "Floating SVG legend overlay for color mappings."
-  (:require [cljs.spec.alpha :as s]
-            [uix.core :as uix :refer [defui $]]
+  (:require [uix.core :as uix :refer [defui $]]
             [clojure.string :as str]
-            [app.util :as util])
-  (:require-macros [app.specs :refer [defui-with-spec]]))
+            [app.util :as util]))
 
 (def legend-width 200)
 (def ^:private header-height 20)
@@ -27,30 +25,18 @@
                  row-height)]
       (+ header-height padding body padding 2))))
 
-(s/def ::svg-ref any?)
-(s/def ::svg-width number?)
-(s/def ::svg-height number?)
-(s/def ::title (s/nilable string?))
-(s/def ::sections (s/coll-of map?))
-(s/def ::set-labels! fn?)
-(s/def ::on-close (s/nilable fn?))
+(defui FloatingLegend
+  "Draggable, collapsible legend drawn inside the main SVG.
 
-(s/def :app.specs/floating-legend-props
-  (s/keys :req-un [::svg-ref
-                   ::svg-width
-                   ::svg-height
-                   :app.specs/position
-                   :app.specs/set-position!
-                   :app.specs/collapsed?
-                   :app.specs/set-collapsed!
-                   ::set-labels!]
-          :opt-un [::title
-                   ::sections
-                   ::on-close
-                   :app.specs/legend-labels
-                   :app.specs/legend-pos]))
-
-(defui FloatingLegend*
+  Props:
+  - `:svg-ref`                 - ref to the SVG element, for coordinate conversion
+  - `:svg-width`, `:svg-height` - SVG size in pixels, used to bound dragging
+  - `:title`                   - header text
+  - `:sections`                - sections from [[app.color/build-legend-sections]]
+  - `:position`, `:set-position!`   - top-left `{:x :y}`; set to a default when nil
+  - `:collapsed?`, `:set-collapsed!` - whether only the header is shown
+  - `:labels`, `:set-labels!`  - label overrides, `{color-hex -> label}`
+  - `:on-close`                - called when the close button is clicked"
   [{:keys [svg-ref svg-width svg-height
            title sections
            position set-position!
@@ -227,8 +213,3 @@
                                      :font-size "10px"
                                      :fill "#666"}}
                       "No legend entries")))))))))
-
-(defui-with-spec FloatingLegend
-  [{:spec :app.specs/floating-legend-props :props props}]
-  ($ FloatingLegend* props))
-#_(def FloatingLegend FloatingLegend*)

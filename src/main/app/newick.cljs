@@ -4,8 +4,10 @@
   Newick format represents trees using nested parentheses with optional
   branch names and lengths. For example: `(A:0.1,B:0.2)Root:0.3;`
 
-  The main entry point is [[newick->map]], which returns a recursive map
-  of `{:name :branch-length :children}`."
+  Newick is only a file format here: text is parsed once when it is
+  loaded, and the rest of the app works with the recursive
+  `{:name :branch-length :children}` maps that [[newick->map]] returns.
+  Use [[parse-newick]] for raw file contents, which may be blank."
   (:require [clojure.string :as str]))
 
 (defn- tokenize
@@ -92,8 +94,7 @@
 
 (comment
   (parse-node (tokenize "(Dog:0.1,Cat:0.2)Mammal:0.5;"))
-  (parse-node (tokenize "(Dog,Cat)Mammal;"))
-  )
+  (parse-node (tokenize "(Dog,Cat)Mammal;")))
 
 (defn newick->map
   "Parses a Newick-format string into a nested tree map.
@@ -109,6 +110,15 @@
   - `:children`      - vector of child node maps (empty for leaves)"
   [s]
   (first (parse-node (tokenize s))))
+
+(defn parse-newick
+  "Parses the contents of a Newick file into a tree map.
+
+  Like [[newick->map]], but ignores surrounding whitespace and returns
+  nil when `s` is nil or blank."
+  [s]
+  (when-not (str/blank? s)
+    (newick->map (str/trim s))))
 
 (comment
   ;; Usage Example:
@@ -169,7 +179,6 @@
         AW:10.4109")
 
   (tap> (newick->map abc-tree)))
-
 
 (defn- node->newick
   "Converts a single tree node to its Newick string representation (no trailing semicolon).

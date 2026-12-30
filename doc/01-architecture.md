@@ -10,11 +10,12 @@ Phylo is a single-page ClojureScript application that renders phylogenetic trees
 ┌─────────────────┐
 │ Newick string   │  Plain text input (e.g. "(A:0.1,B:0.2)Root;")
 └────────┬────────┘
-         │ newick/newick->map
+         │ newick/parse-newick (at load time)
          ▼
 ┌─────────────────┐
 │ Tree map        │  {:name "Root" :branch-length 0.3
 │ (recursive)     │   :children [{:name "A" ...} {:name "B" ...}]}
+│                 │  Held in app state under :tree
 └────────┬────────┘
          │ assign-y-coords + assign-x-coords
          ▼
@@ -45,105 +46,76 @@ Phylo is a single-page ClojureScript application that renders phylogenetic trees
 
 ```
 app                               (app.core)
-└── AppStateProvider              (app.state) Context provider
-    └── TreeContainer             (app.components.viewer) Reads context, derives positioned tree
-        └── TreeViewer            (app.components.viewer) Layout shell — toolbar, viewport, SVG canvas
-            ├── Toolbar           (app.components.toolbar) File loaders, sliders, toggles (reads from context)
-            ├── StickyHeader      (app.components.metadata) Sticky HTML column header labels + scale
-            ├── <svg>             (box-select: drag to lasso leaves)
-            │   ├── PixelGrid         (app.components.viewer) Debug pixel coordinate grid (conditional)
-            │   ├── ScaleBar          (app.components.viewer) Solid scale bar + tick labels
-            │   ├── ScaleGridlines    (app.components.viewer) Evolutionary distance gridlines (conditional)
-            │   ├── PhylogeneticTree  (app.components.tree) Thin wrapper — SVG group with padding transform
-            │   │   └── TreeNode      (app.components.tree) Recursive tree rendering
-            │   │       ├── Branch    (app.components.tree) Horizontal + vertical line segments
-            │   │       ├── <circle>  Node marker (clickable on leaves to toggle selection)
-            │   │       ├── <text>    Tip label (leaves only, clickable to toggle selection)
-            │   │       └── TreeNode... Child nodes (recursive)
-            │   └── MetadataTable     (app.components.metadata) Computes column offsets, wraps columns
-            │       └── MetadataColumn  (app.components.metadata) Per-column header + data cells with borders
-            ├── SelectionBar      (app.components.selection_bar) Selection shortcuts + highlight controls + auto-color controls + panel buttons
-            └── ResizablePanel    (app.components.resizable_panel) Draggable resize handle wrapper
-                └── MetadataGrid  (app.components.grid) AG-Grid table with editing, selection sync
+└── TreeContainer                 (app.components.viewer) Reads state, derives positioned tree
+    └── TreeViewer                (app.components.viewer) Layout shell — toolbar, viewport, SVG canvas
+        ├── Toolbar               (app.components.toolbar) File loaders, sliders, toggles (reads state)
+        ├── StickyHeader          (app.components.metadata) Sticky HTML column header labels + scale
+        ├── <svg>                 (box-select: drag to lasso leaves)
+        │   ├── PixelGrid         (app.components.viewer) Debug pixel coordinate grid (conditional)
+        │   ├── ScaleBar          (app.components.viewer) Solid scale bar + tick labels
+        │   ├── ScaleGridlines    (app.components.viewer) Evolutionary distance gridlines (conditional)
+        │   ├── PhylogeneticTree  (app.components.tree) Thin wrapper — SVG group with padding transform
+        │   │   └── TreeNode      (app.components.tree) Recursive tree rendering
+        │   │       ├── Branch    (app.components.tree) Horizontal + vertical line segments
+        │   │       ├── <circle>  Node marker (clickable on leaves to toggle selection)
+        │   │       ├── <text>    Tip label (leaves only, clickable to toggle selection)
+        │   │       └── TreeNode... Child nodes (recursive)
+        │   ├── MetadataTable     (app.components.metadata) Computes column offsets, wraps columns
+        │   │   └── MetadataColumn  (app.components.metadata) Per-column header + data cells with borders
+        │   └── FloatingLegend    (app.components.legend) Draggable color legend (conditional)
+        ├── SelectionBar          (app.components.selection_bar) Selection, highlight, auto-color, and panel controls (reads state)
+        └── ResizablePanel        (app.components.resizable_panel) Draggable resize handle wrapper
+            └── MetadataGrid      (app.components.grid) AG-Grid table with editing, selection sync
 ```
 
 ## State Management
 
-All shared mutable state lives in `defonce` atoms in the `app.state` namespace. This design provides two benefits:
+All shared state is one map in a single atom, `app.state/!state`. It is a `defonce`, so loaded trees and metadata survive shadow-cljs hot reloads.
 
-1. **Hot-reload resilience** — `defonce` atoms survive shadow-cljs namespace reloads, so loaded trees and metadata persist across code changes.
-2. **Decoupled components** — components read state via React context (`use-context`) instead of prop drilling.
+### Declaring State
 
-### State Atoms
-
-| Atom | Type | Default | Purpose |
-|------|------|---------|---------|
-| `!newick-str` | string | `nil` | Current Newick tree string |
-| `!metadata-rows` | vector of maps | `[]` | Parsed rows from uploaded CSV/TSV |
-| `!active-cols` | vector of header configs | `[]` | Column definitions with `:key`, `:label`, `:width` |
-| `!x-mult` | number | `0.5` | Horizontal zoom multiplier (0.05–1.5) |
-| `!y-mult` | number | `30` | Vertical tip spacing in pixels (10–100) |
-| `!show-internal-markers` | boolean | `false` | Show circle markers on internal nodes |
-| `!show-scale-gridlines` | boolean | `false` | Show evolutionary distance gridlines |
-| `!show-distance-from-origin` | boolean | `false` | Show internal node distance labels |
-| `!scale-origin` | keyword | `:tips` | Scale origin for labels (`:tips` or `:root`) |
-| `!show-pixel-grid` | boolean | `false` | Show pixel coordinate debug grid |
-| `!col-spacing` | number | `0` | Extra horizontal spacing between metadata columns |
-| `!metadata-panel-collapsed` | boolean | `true` | Whether the metadata grid panel is collapsed |
-| `!metadata-panel-height` | number | `250` | Current metadata grid panel height in pixels |
-| `!metadata-panel-last-drag-height` | number | `250` | Last height set via drag-resize |
-| `!highlight-color` | string | `"#4682B4"` | Brush color for painting highlights onto selected leaves |
-| `!selected-ids` | set | `#{}` | Set of leaf names currently selected (transient, checkbox-driven) |
-| `!highlights` | map | `{}` | Persistent highlight assignments `{leaf-name → CSS color}` |
-| `!color-by-enabled?` | boolean | `false` | Enables metadata-driven auto-coloring |
-| `!color-by-field` | keyword | `nil` | Metadata field keyword to color by |
-| `!color-by-palette` | keyword | `:bright` | Palette id for auto-coloring |
-| `!color-by-type-override` | keyword | `:auto` | Override for type detection (`:auto`, `:categorical`, `:numeric`, `:date`) |
-
-### Context Architecture
-
-```
-app
-└── AppStateProvider          Reads all atoms via uix/use-atom,
-    │                         bundles values + setters into a map,
-    │                         provides them through app-context
-    └── TreeContainer         Consumes context, calls prepare-tree
-        └── TreeViewer        Layout shell — all data via props
-            ├── Toolbar       Consumes context via use-app-state
-            ├── SelectionBar  Consumes context via use-app-state
-            └── ...           (leaf components receive computed
-                               values as props — no context needed)
-```
-
-`AppStateProvider` subscribes to each atom with `uix/use-atom` (which uses React's `useSyncExternalStore` internally) and exposes the context map:
+`app.state/fields` is the only place a state key is declared:
 
 ```clojure
-{:newick-str              "..."  :set-newick-str!              fn
- :metadata-rows           [...]  :set-metadata-rows!           fn
- :active-cols             [...]  :set-active-cols!             fn
- :x-mult                  0.5    :set-x-mult!                  fn
- :y-mult                  30     :set-y-mult!                  fn
- :show-internal-markers   false  :set-show-internal-markers!   fn
- :show-scale-gridlines    false  :set-show-scale-gridlines!    fn
- :show-distance-from-origin     false  :set-show-distance-from-origin!     fn
- :scale-origin            :tips  :set-scale-origin!            fn
- :show-pixel-grid         false  :set-show-pixel-grid!         fn
- :col-spacing             0      :set-col-spacing!             fn
- :metadata-panel-collapsed true  :set-metadata-panel-collapsed! fn
- :metadata-panel-height    250   :set-metadata-panel-height!    fn
- :metadata-panel-last-drag-height 250 :set-metadata-panel-last-drag-height! fn
- :highlight-color         "..."  :set-highlight-color!         fn
- :selected-ids            #{}    :set-selected-ids!            fn
- :highlights              {}     :set-highlights!              fn
- :color-by-enabled?       false  :set-color-by-enabled!       fn
- :color-by-field          nil    :set-color-by-field!          fn
- :color-by-palette        :bright :set-color-by-palette!        fn
- :color-by-type-override  :auto  :set-color-by-type-override!  fn}
+:y-mult       {:default 30 :valid? pos-number?}
+:scale-origin {:default :tips :valid? #{:tips :root}}
 ```
 
-Components that need shared state call `(state/use-app-state)` to get this map. Leaf rendering components (`TreeNode`, `Branch`, `MetadataColumn`, `StickyHeader`, `ScaleGridlines`, `PixelGrid`) stay props-based since they receive computed/positioned data, not raw state.
+The initial state, the HTML export, and the import checks are all derived from this map, so adding a piece of state means adding one entry. See the source for the full, commented list.
 
-**Note:** `set-selected-ids!` accepts both a direct value (`reset!`) and an updater function (`swap!`). This supports both the grid's `onSelectionChanged` (which passes a full replacement set) and the tree's `toggle-selection` (which passes a function that adds/removes a single leaf).
+### Reading and Writing
+
+```clojure
+;; read (re-renders when the state changes)
+(let [{:keys [tree y-mult]} (state/use-app-state)] ...)
+
+;; write one key
+(state/set-value! :y-mult 40)
+(state/update-value! :selected-ids conj "A")
+
+;; a stable callback to pass to a child component
+($ StickyHeader {:set-left-shift-px! (state/setter :left-shift-px)})
+```
+
+`set-value!` and `update-value!` throw on a key that is not in `fields`.
+
+Changes that touch several keys are pure `state -> state` functions, applied with `swap!`:
+
+```clojure
+(swap! state/!state state/load-tree tree)
+(swap! state/!state state/reroot)
+```
+
+| Transition | Effect |
+|------------|--------|
+| `load-tree` | Replaces the tree; clears metadata, selection, highlights, and the reference node |
+| `load-metadata` | Replaces the metadata rows and columns |
+| `reroot` | Re-roots on the reference node's branch, then clears the reference node |
+| `ladderize` | Sorts children by clade size, then clears the reference node |
+
+The reference node is cleared whenever the tree changes because node IDs are assigned in depth-first order, so an old ID would point at a different node.
+
+`Toolbar`, `SelectionBar`, `TreeContainer`, and `TreeViewer` read state directly. The components below them (`PhylogeneticTree`, `MetadataTable`, `MetadataGrid`, `FloatingLegend`, etc.) are driven by props.
 
 ### Highlight Model
 
@@ -161,7 +133,7 @@ Selection shortcuts in `SelectionBar` provide explicit **Select All** and **Sele
 
 ### Cell Editing
 
-All metadata columns except the ID (first) column support inline editing in the AG-Grid table. Double-click a cell to enter edit mode; press Enter to commit or Escape to cancel. Edits flow back through `set-metadata-rows!`, which triggers `prepare-tree` to recompute enriched tips. Both the grid and the SVG metadata overlay update in sync.
+All metadata columns except the ID (first) column support inline editing in the AG-Grid table. Double-click a cell to enter edit mode; press Enter to commit or Escape to cancel. Edits update `:metadata-rows`, which makes `TreeContainer` recompute the enriched tips. Both the grid and the SVG metadata overlay update in sync.
 
 ### Box Selection
 
@@ -169,29 +141,17 @@ Users can click and drag on the SVG background to draw a selection rectangle (la
 
 ### Derived State
 
-The `prepare-tree` function (in `app.tree`) encapsulates the full pipeline: parse Newick → assign coordinates → assign node IDs → precompute leaf-names → collect leaves → merge metadata. The `assign-leaf-names` step does a single bottom-up traversal attaching a `:leaf-names` set to every node, so rendering components can check descendant membership in O(1) instead of re-walking subtrees. `TreeContainer` calls it inside a `use-memo`, recomputing only when `newick-str`, `metadata-rows`, or `active-cols` change. The result (`{:tree :tips :max-depth}`) is passed as props to `PhylogeneticTree`, which is a pure rendering component.
+`TreeContainer` derives everything that depends on the tree, in separately memoized stages:
 
+1. `tree/position-tree` assigns coordinates, node IDs, and leaf-name sets. It re-runs only when `:tree` changes.
+2. `tree/enrich-leaves` joins metadata onto the leaves. It re-runs when the metadata changes.
+3. Distances from the reference node, when that display is on.
 
-### Specs and Dev Validation
-
-Phylo uses clojure.spec in two layers:
-
-- **Core data + generic prop specs** live in `app.specs` (tree nodes, metadata, shared props).
-- **Component-specific prop specs** live next to their components (e.g. `app.components.tree`).
-
-For dev-time validation of component props, the project uses a macro-based wrapper:
-
-```clojure
-(defui-with-spec TreeNode
-  [{:spec :app.specs/tree-node-props :props props}]
-  ($ TreeNode* props))
-```
-
-`defui-with-spec` expands to a normal `defui` component and calls `validate-spec!` only when `goog.DEBUG` is true. This keeps production output clean while surfacing prop shape problems early in development. You can optionally pass an `:opts` map (for example `{:check-unexpected-keys? true}`) in the macro form.
+The positioned tree is never written back to app state. The `assign-leaf-names` step does a single bottom-up traversal attaching a `:leaf-names` set to every node, so rendering components can check descendant membership in O(1) instead of re-walking subtrees.
 
 ### Fast Refresh
 
-The `:app` shadow-cljs build includes `uix.dev` as a preload, which integrates with `react-refresh`. Combined with the `defonce` atoms, this gives robust state preservation during development — both React component state and application data survive hot reloads.
+The `:app` shadow-cljs build includes `uix.dev` as a preload, which integrates with `react-refresh`. Combined with the `defonce` state atom, this gives robust state preservation during development — both React component state and application data survive hot reloads.
 
 
 ## Standalone HTML Export
@@ -219,6 +179,11 @@ same tree, metadata, and visual settings.
 `app.state/export-state` returns a versioned map of the exportable state, and
 `app.state/apply-export-state!` rehydrates it. Missing keys default safely so
 older exports continue to load as the app evolves.
+
+The tree is written as a flat vector of `[parent-index name branch-length]` rows
+(`tree/tree->rows`) rather than as nested maps, because the EDN printer and reader
+overflow the stack on deeply nested data. Version 1 exports stored a Newick string
+instead; they are parsed on import.
 
 ### Bootstrapping on Load
 
@@ -296,14 +261,17 @@ use the same origin-aware mapping so they stay consistent with the scale.
 
 ## Specs
 
-`app.specs` defines `clojure.spec.alpha` specs for all core data structures:
+`app.specs` uses `clojure.spec.alpha` to describe data, and the pure functions that work on it:
 
-- `::tree-node` — parsed Newick node (recursive)
-- `::positioned-node` — node with `:x` and `:y` coordinates
+- `::tree-node` — parsed tree node (recursive)
+- `::positioned-node` — tree node with `:x`, `:y`, and `:id` on it and all its descendants
+- `::tree-rows` — flattened tree, as stored in HTML exports
 - `::parsed-metadata` — result of `csv/parse-metadata`
-- `::app-state` — shape of the context map from `AppStateProvider`
-- Component prop specs (`::branch-props`, `::tree-node-props`, `::metadata-grid-props`, `::resizable-panel-props`, etc.)
-- `s/fdef` specs for key functions (`newick->map`, `count-tips`, `prepare-tree`, `parse-date`, `calculate-scale-unit`, etc.)
+- `s/fdef` specs for functions such as `newick->map`, `position-tree`, `parse-date`, and `calculate-scale-unit`
+
+Component props, setter functions, and individual state keys are deliberately not spec'd. Props are documented in component docstrings.
+
+Functions that recurse over the tree through their own var (`count-tips`, `assign-x-coords`, etc.) have no `fdef`, because instrumenting them re-validates every subtree on each call.
 
 ### Dev-Time Instrumentation
 
@@ -329,7 +297,7 @@ Pure rendering components are being translated from UIx (ClojureScript) into Typ
 
 ### Design Principle
 
-TSX components are **pure functions of their props** — they have no implicit dependencies on layout constants, application state, or context. All rendering parameters are threaded through from the ClojureScript layer, which remains the single source of truth for state management and layout configuration.
+TSX components are **pure functions of their props** — they have no implicit dependencies on layout constants, or application state. All rendering parameters are threaded through from the ClojureScript layer, which remains the single source of truth for state management and layout configuration.
 
 ### Current Status
 
@@ -348,7 +316,7 @@ TSX components are **pure functions of their props** — they have no implicit d
 | `MetadataGrid` | ✓ (stateful) | `app.components.grid` | — (stays in CLJS) |
 | `ResizablePanel` | ✓ (stateful) | `app.components.resizable_panel` | — (stays in CLJS) |
 | `TreeViewer` | ✓ (layout shell) | `app.components.viewer` | — (stays in CLJS) |
-| `TreeContainer` | ✓ (context bridge) | `app.components.viewer` | — (stays in CLJS) |
+| `TreeContainer` | ✓ (derives data from state) | `app.components.viewer` | — (stays in CLJS) |
 
 ### Build Pipeline
 
@@ -379,9 +347,9 @@ UIx's `$` macro auto-converts kebab-case props to camelCase for non-UIx componen
 | Namespace | Purpose |
 |-----------|---------|
 | `app.core` | Thin app shell — mounts root component, provides `init` / `re-render` entry points |
-| `app.state` | Shared state atoms, React context provider, `use-app-state` hook |
+| `app.state` | The state atom, `fields` declarations, `use-app-state` hook, transitions, export/import |
 | `app.layout` | `LAYOUT` constant and `compute-col-gaps` — spacing, padding, marker sizes used across all component namespaces |
-| `app.tree` | Pure tree layout functions (`assign-y/x-coords`, `assign-leaf-names`, `prepare-tree`, `get-leaves`, `leaves-in-rect`, etc.) |
+| `app.tree` | Pure tree layout functions (`position-tree`, `enrich-leaves`, `reroot-on-branch`, `ladderize`, `leaves-in-rect`, etc.) |
 | `app.newick` | Recursive descent Newick parser |
 | `app.csv` | CSV/TSV parsing with column metadata and data type detection |
 | `app.date` | Date parsing helpers (normalize to YYYY-MM-DD, convert to epoch ms) |

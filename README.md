@@ -44,9 +44,9 @@ src/
   main/
     app/
       core.cljs               # Thin app shell — mount, init, re-render
-      state.cljs              # Shared state atoms, React context, use-app-state hook
+      state.cljs              # App state: one atom, field declarations, transitions, export/import
       layout.cljs             # LAYOUT constant — spacing, padding, marker sizes
-      tree.cljs               # Pure tree layout functions (assign coords, prepare-tree, etc.)
+      tree.cljs               # Pure tree layout functions (position-tree, enrich-leaves, reroot, etc.)
       newick.cljs             # Newick tree format parser
       csv.cljs                # CSV/TSV parser with metadata column support
       color.cljs              # Color palette helpers, gradient/legend builders
@@ -54,7 +54,7 @@ src/
       scale.cljs              # Scale tick calculation, origin-aware label formatting
       io.cljs                 # Browser file I/O utilities (save-blob!, read-file!)
       util.cljs               # Small shared helpers (client->svg, clamp)
-      specs.cljs              # clojure.spec definitions for data structures & props
+      specs.cljs              # clojure.spec definitions for data structures & pure functions
       components/
         tree.cljs             # Branch, TreeNode, PhylogeneticTree — SVG tree rendering
         metadata.cljs         # StickyHeader, MetadataColumn, MetadataTable
@@ -78,8 +78,8 @@ src/
       color_test.cljs         # Tests for color palette helpers
       date_test.cljs          # Tests for date parsing
       scale_test.cljs         # Tests for scale tick calculation
-      state_test.cljs         # Tests for state export/import round-trip
-      specs_test.cljs         # Tests for spec utilities and smoke tests
+      state_test.cljs         # Tests for state transitions and export/import
+      specs_test.cljs         # Tests for specs and their generators
       generative_test.cljs    # Property-based and stest/check tests
       generators.cljs         # Shared test.check generators
       arborview_import_test.cljs  # Tests for ArborView HTML import
@@ -96,15 +96,16 @@ src/
 
 ```
 Newick string
-  → newick/newick->map     (parse to tree map)
-  → tree/assign-y-coords   (vertical layout)
-  → tree/assign-x-coords   (horizontal layout)
-  → tree/prepare-tree      (enrich leaves with metadata)
+  → newick/parse-newick    (parse to tree map, once, at load time)
+  → state :tree            (the tree map is what the app stores)
+  → tree/position-tree     (vertical and horizontal layout, node IDs)
+  → tree/enrich-leaves     (join metadata onto leaves)
   → PhylogeneticTree       (SVG rendering + metadata overlay)
 ```
 
 ArborView HTML imports follow the same pipeline after extracting the embedded
-Newick string and metadata table.
+Newick string and metadata table. Nextstrain JSON is converted straight to a
+tree map.
 
 Auto-coloring derives a per-leaf color map from metadata in the viewer layer and merges it with manual highlights.
 

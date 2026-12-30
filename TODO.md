@@ -14,7 +14,6 @@ Last updated: 2026-02-12
 - [ ] Storybook-based UI Component testing
 - [ ] Investigate use of `uix/use-memo` more extensively to improve performance on larger trees
 - [ ] Investigate using [chroma.js](https://github.com/gka/chroma.js) or similar library form more flexible color palettes.
-- [ ] Refactor newick string parsing out of TreeContainer (TreeContainer should accept pre-parsed data structure)
 - [ ] Show a user-facing warning when Nextstrain JSON parsing fails
   - Use the {:error :invalid-json} return from nextstrain/parse-nextstrain-json
   - Keep console warning for developer visibility
@@ -51,6 +50,7 @@ of scale at root or tips based on auto-detection (origin at tips for ultrameric,
 Allow users to enter labels for custom colors.
 - [x] Add left-side horizontal shift handle for tree/header alignment
 - [x] Allow user to control spacing between tree and metadata table
+- [x] Refactor newick string parsing out of TreeContainer (app state holds the parsed tree)
 
 ---
 
@@ -78,7 +78,7 @@ while working on TypeScript counterparts. Preserve existing UIx components until
 - [ ] `StickyHeader` — sticky HTML header row
 
 **Components that stay in ClojureScript (state wiring, parsing, logic):**
-- `Toolbar`, `PhylogeneticTree`, `TreeContainer`, `app`, `AppStateProvider`
+- `Toolbar`, `PhylogeneticTree`, `TreeContainer`, `app`
 
 **Conversion notes:**
 - UIx `$` macro → JSX is nearly 1:1

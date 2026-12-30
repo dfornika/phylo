@@ -15,8 +15,7 @@
   Scale-related helpers (`calculate-scale-unit`, `get-ticks`) now live
   in [[app.scale]].
 
-  See [[app.specs]] for function specs."
-  (:require [app.newick :as newick]))
+  See [[app.specs]] for function specs.")
 
 ;; ===== Tree Layout Functions =====
 
@@ -108,6 +107,12 @@
               (into [node] child-path)))
           (:children node))))
 
+(defn node-name
+  "Returns the name of the node with `target-id` in a tree with `:id`s,
+  or nil if the node is unnamed or not found."
+  [root target-id]
+  (:name (peek (find-path-to-node root target-id))))
+
 (defn- lca-and-paths
   "Returns a map {:lca node :path-a [...] :path-b [...]} for the two node IDs,
   or nil if either node cannot be found. Used internally by [[find-lca]] and
@@ -178,9 +183,10 @@
   Pipeline: y-positioned → x-positioned → node-ids → leaf-names →
   collect leaves.
 
-  Accepts the output of [[newick->map]] or any equivalent tree map
-  (e.g. from [[app.import.nextstrain/to-tree-map]]). Useful when
-  the tree map is already available and Newick parsing can be skipped.
+  Accepts the output of [[app.newick/newick->map]] or any equivalent tree map
+  (e.g. from [[app.import.nextstrain/parse-nextstrain-json]]). This is
+  the geometry-only stage and does not touch metadata; see
+  [[enrich-leaves]] for that.
 
   Returns a map with:
   - `:tree`      - root node with `:x`, `:y`, `:id`, and `:leaf-names`
@@ -196,22 +202,6 @@
     {:tree root
      :tips (get-leaves root)
      :max-depth (get-max-x root)}))
-
-(defn parse-and-position
-  "Parses a Newick string and produces a fully positioned tree.
-
-  Pipeline: Newick string → parsed tree → [[position-tree]].
-
-  This is the geometry-only stage — it depends solely on the Newick
-  string and does not touch metadata. Memoize on `newick-str` to
-  avoid re-parsing when only metadata changes.
-
-  Returns a map with:
-  - `:tree`      - root node with `:x`, `:y`, `:id`, and `:leaf-names`
-  - `:tips`      - flat vector of leaf nodes (no metadata yet)
-  - `:max-depth` - maximum x-coordinate (for scale calculations)"
-  [newick-str]
-  (position-tree (newick/newick->map newick-str)))
 
 (defn enrich-leaves
   "Merges metadata from uploaded CSV/TSV rows onto positioned leaf nodes.
@@ -229,23 +219,43 @@
       (mapv #(assoc % :metadata (get metadata-index (:name %))) tips)
       tips)))
 
-(defn prepare-tree
-  "Builds a fully positioned tree with enriched leaf metadata.
+;; ===== Flat Serialization =====
 
-  Combines [[parse-and-position]] (geometry) and [[enrich-leaves]]
-  (metadata join) into a single call.  Prefer the two-stage API in
-  performance-sensitive paths so that Newick parsing can be memoized
-  independently of metadata changes.
+(defn tree->rows
+  "Flattens a tree map into a vector of `[parent-index name branch-length]`
+  rows in depth-first order. The root comes first, with a nil parent.
 
-  Returns a map with:
-  - `:tree`      - root node with `:x`, `:y`, `:id`, and `:leaf-names` on every node
-  - `:tips`      - flat vector of leaf nodes with `:metadata` merged
-  - `:max-depth` - maximum x-coordinate (for scale calculations)"
-  [newick-str metadata-rows active-cols]
-  (let [{:keys [tree tips max-depth]} (parse-and-position newick-str)]
-    {:tree tree
-     :tips (enrich-leaves tips metadata-rows active-cols)
-     :max-depth max-depth}))
+  Use this rather than printing the nested map: the EDN printer and
+  reader recurse several stack frames per level, and overflow the stack
+  on deep trees that the rest of the app handles."
+  [root]
+  (loop [stack (list [root nil])
+         rows  []]
+    (if-let [[node parent] (first stack)]
+      (let [idx (count rows)]
+        (recur (into (rest stack)
+                     (map (fn [child] [child idx]))
+                     (rseq (:children node)))
+               (conj rows [parent (:name node) (:branch-length node)])))
+      rows)))
+
+(defn rows->tree
+  "Rebuilds the tree map from the output of [[tree->rows]]."
+  [rows]
+  ;; Children always follow their parent, so walking backwards means each
+  ;; node's children are complete by the time the node is built.
+  (loop [idx      (dec (count rows))
+         children {}]
+    (let [[parent name branch-length] (nth rows idx)
+          node {:name name
+                :branch-length branch-length
+                :children (vec (get children idx))}]
+      (if (zero? idx)
+        node
+        (recur (dec idx)
+               (-> children
+                   (dissoc idx)
+                   (update parent conj node)))))))
 
 ;; ===== Spatial Selection =====
 

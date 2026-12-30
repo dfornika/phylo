@@ -2,12 +2,10 @@
   "Top-level viewer components that compose the tree visualization.
 
   Contains [[PixelGrid]], [[ScaleBar]], [[ScaleGridlines]], [[TreeViewer]],
-  [[TreeContainer]], and [[EmptyState]]. TreeContainer reads state from
-  React context and derives the positioned tree, passing everything as
-  props to the pure TreeViewer."
-  (:require [cljs.spec.alpha :as s]
-            [uix.core :as uix :refer [defui $]]
-            [app.specs :as specs]
+  [[TreeContainer]], and [[EmptyState]]. TreeContainer derives the
+  positioned tree and distances from app state; TreeViewer lays them
+  out and passes plain props to the rendering components below it."
+  (:require [uix.core :as uix :refer [defui $]]
             [app.state :as state]
             [app.layout :refer [LAYOUT compute-col-gaps]]
             [app.tree :as tree]
@@ -21,8 +19,7 @@
             [app.components.selection-bar :refer [SelectionBar]]
             [app.components.legend :refer [FloatingLegend legend-width]]
             [clojure.string :as str]
-            [app.util :as util])
-  (:require-macros [app.specs :refer [defui-with-spec]]))
+            [app.util :as util]))
 
 (defui PixelGrid
   "SVG debug grid showing pixel coordinates.
@@ -114,13 +111,7 @@
                            :fill "#666"}}
             scale-units-label)))))
 
-(s/def :app.specs/scale-gridlines-props
-  (s/keys :req-un [:app.specs/max-depth
-                   :app.specs/x-scale
-                   :app.specs/tree-height
-                   :app.specs/scale-origin]))
-
-(defui ScaleGridlines*
+(defui ScaleGridlines
   "Renders evolutionary-distance gridlines as dashed vertical SVG lines.
 
   Computes human-friendly tick intervals via [[scale/calculate-scale-unit]] and
@@ -128,7 +119,7 @@
   `tree-height`. Intended to be placed as a sibling of the tree and
   metadata in the SVG, inside the translated coordinate group.
 
-  Props (see `::app.specs/scale-gridlines-props`):
+  Props:
   - `:max-depth`    - maximum x-coordinate in the tree
   - `:x-scale`      - horizontal scaling factor (pixels per branch-length unit)
   - `:tree-height`  - total height in pixels to span
@@ -147,11 +138,6 @@
                    :stroke-dasharray "4 4"
                    :stroke-width 1})))))
 
-(defui-with-spec ScaleGridlines
-  [{:spec :app.specs/scale-gridlines-props :props props}]
-  ($ ScaleGridlines* props))
-#_(def ScaleGridlines ScaleGridlines*)
-
 (defn- asset-src
   "Returns a data URL for bundled assets when present, falling back to the path."
   [path]
@@ -164,115 +150,36 @@
   a box-select rather than an accidental click."
   5)
 
-(s/def :app.specs/tree-viewer-props
-  (s/keys :req-un [:app.specs/tree
-                   :app.specs/tips
-                   :app.specs/max-depth
-                   :app.specs/x-mult :app.specs/y-mult
-                   :app.specs/show-internal-markers
-                   :app.specs/show-scale-gridlines
-                   :app.specs/show-pixel-grid
-                   :app.specs/show-distance-from-origin
-                   :app.specs/scale-origin
-                   :app.specs/col-spacing
-                   :app.specs/left-shift-px
-                   :app.specs/tree-metadata-gap-px
-                   :app.specs/width-px
-                   :app.specs/component-height-px
-                   :app.specs/active-cols :app.specs/set-active-cols!
-                   :app.specs/metadata-rows :app.specs/set-metadata-rows!
-                   :app.specs/set-selected-ids!
-                   :app.specs/metadata-panel-collapsed
-                   :app.specs/metadata-panel-height
-                   :app.specs/metadata-panel-last-drag-height
-                   :app.specs/set-metadata-panel-height!
-                   :app.specs/set-metadata-panel-last-drag-height!
-                   :app.specs/legend-pos :app.specs/set-legend-pos!
-                   :app.specs/legend-collapsed? :app.specs/set-legend-collapsed!
-                   :app.specs/legend-labels :app.specs/set-legend-labels!
-                   :app.specs/legend-visible? :app.specs/set-legend-visible!
-                   :app.specs/set-left-shift-px!
-                   :app.specs/set-tree-metadata-gap-px!]
-          :opt-un [:app.specs/highlights :app.specs/selected-ids
-                   :app.specs/color-by-enabled? :app.specs/color-by-field
-                   :app.specs/color-by-palette
-                   :app.specs/color-by-type-override
-                   :app.specs/branch-length-mult
-                   :app.specs/scale-units-label
-                   :app.specs/node-distances
-                   :app.specs/show-distance-from-node
-                   :app.specs/reference-node-name
-                   :app.specs/align-leaf-labels]))
-
-(defui TreeViewer*
+(defui TreeViewer
   "Top-level visualization shell that combines toolbar, metadata header,
   and a scrollable SVG viewport containing the tree, gridlines, and
   metadata columns.
 
-  Props (see `:app.specs/tree-viewer-props`):
-  - `:tree`                    - positioned root node
-  - `:tips`                    - flat vector of enriched leaf nodes
-  - `:max-depth`               - maximum x-coordinate in the tree
-  - `:active-cols`             - vector of column config maps
-  - `:x-mult`                  - horizontal zoom multiplier
-  - `:y-mult`                  - vertical tip spacing
-  - `:show-internal-markers`   - whether to show circles on internal nodes
-  - `:show-scale-gridlines`    - whether to show evolutionary distance gridlines
-  - `:scale-origin`            - `:tips` or `:root` for scale labeling
-  - `:show-distance-from-origin`     - whether to show internal node distances from origin
-  - `:show-pixel-grid`         - whether to show pixel coordinate debug grid
-  - `:col-spacing`             - extra horizontal spacing between metadata columns
-  - `:width-px`                - total available width in pixels
-  - `:component-height-px`     - total available height in pixels
-  - `:highlights`              - map of {leaf-name -> color} for persistent highlights
-  - `:color-by-enabled?`       - whether metadata color-by is active
-  - `:color-by-field`          - keyword for the metadata field to color by
-  - `:color-by-palette`        - palette id keyword for auto-coloring
-  - `:color-by-type-override` - type override (:auto, :categorical, :numeric, :date)
-  - `:selected-ids`            - set of leaf names currently selected in the grid
-  - `:metadata-panel-collapsed` - whether the metadata grid panel is collapsed
-  - `:metadata-panel-height`    - current height of the metadata grid panel
-  - `:metadata-panel-last-drag-height` - last height set by dragging
-  - `:set-metadata-panel-height!` - setter for panel height
-  - `:set-metadata-panel-last-drag-height!` - setter for last drag height"
-  [{:keys [tree
-           tips
-           max-depth
-           x-mult
-           y-mult
-           show-internal-markers
-           show-distance-from-origin
-           scale-origin
-           width-px
-           component-height-px
-           show-scale-gridlines
-           show-pixel-grid
-           col-spacing
-           highlights
-           metadata-panel-collapsed
-           color-by-enabled?
-           color-by-field
-           color-by-palette
-           color-by-type-override
-           active-cols           set-active-cols!
-           selected-ids          set-selected-ids!
-           metadata-rows         set-metadata-rows!
-           metadata-panel-height set-metadata-panel-height!
-           metadata-panel-last-drag-height set-metadata-panel-last-drag-height!
-           tree-metadata-gap-px  set-tree-metadata-gap-px!
-           left-shift-px         set-left-shift-px!
-           legend-pos            set-legend-pos!
-           legend-collapsed?     set-legend-collapsed!
-           legend-labels         set-legend-labels!
-           legend-visible?       set-legend-visible!
-           active-reference-node-id set-active-reference-node-id!
-           positioned-tree         set-positioned-tree!
-           branch-length-mult scale-units-label
-           node-distances
-           show-distance-from-node
-           reference-node-name
-           align-leaf-labels]}]
-  (let [;; Dynamic layout math
+  Props are the values [[TreeContainer]] derives from app state;
+  everything else is read directly via [[state/use-app-state]].
+
+  Props:
+  - `:tree`                - positioned root node
+  - `:tips`                - flat vector of enriched leaf nodes
+  - `:max-depth`           - maximum x-coordinate in the tree
+  - `:node-distances`      - map of {leaf-name -> distance from the reference node}, or nil
+  - `:reference-node-name` - name of the reference node, or nil
+  - `:width-px`            - total available width in pixels
+  - `:component-height-px` - total available height in pixels"
+  [{:keys [tree tips max-depth node-distances reference-node-name
+           width-px component-height-px]}]
+  (let [{:keys [x-mult y-mult
+                show-internal-markers show-distance-from-origin show-distance-from-node
+                show-scale-gridlines show-pixel-grid align-leaf-labels
+                scale-origin branch-length-mult scale-units-label
+                col-spacing left-shift-px tree-metadata-gap-px
+                metadata-rows active-cols
+                metadata-panel-collapsed metadata-panel-height
+                selected-ids highlights active-reference-node-id
+                color-by-enabled? color-by-field color-by-palette color-by-type-override
+                legend-pos legend-collapsed? legend-labels legend-visible?]} (state/use-app-state)
+
+        ;; Dynamic layout math
         current-x-scale (if (pos? max-depth)
                           (* (/ (- width-px 400) max-depth) x-mult)
                           1)
@@ -331,8 +238,8 @@
            (when (and (not legend-visible?)
                       (seq legend-sections)
                       (nil? legend-pos))
-             (set-legend-visible! true)))
-         [legend-visible? legend-sections legend-pos set-legend-visible!])
+             (state/set-value! :legend-visible? true)))
+         [legend-visible? legend-sections legend-pos])
 
         ;; Layout refs for sizing the metadata panel
         viewport-ref         (uix/use-ref nil)
@@ -356,37 +263,35 @@
         ;; Toggle a single leaf in/out of selected-ids
         toggle-selection (uix/use-callback
                           (fn [leaf-name]
-                            (set-selected-ids!
-                             (fn [ids]
-                               (let [ids (or ids #{})]
-                                 (if (contains? ids leaf-name)
-                                   (disj ids leaf-name)
-                                   (conj ids leaf-name))))))
-                          [set-selected-ids!])
+                            (state/update-value! :selected-ids
+                                                 (fn [ids]
+                                                   (if (contains? ids leaf-name)
+                                                     (disj ids leaf-name)
+                                                     (conj ids leaf-name)))))
+                          [])
 
         ;; Toggle subtree selection: if any selected, clear all; else select all
         select-subtree (uix/use-callback
                         (fn [node]
                           (let [leaf-names (:leaf-names node)]
                             (when (seq leaf-names)
-                              (set-selected-ids!
-                               (fn [ids]
-                                 (let [ids (or ids #{})]
-                                   (if (some ids leaf-names)
-                                     (reduce disj ids leaf-names)
-                                     (into ids leaf-names))))))))
-                        [set-selected-ids!])
+                              (state/update-value! :selected-ids
+                                                   (fn [ids]
+                                                     (if (some ids leaf-names)
+                                                       (reduce disj ids leaf-names)
+                                                       (into ids leaf-names)))))))
+                        [])
 
         ;; Update a single cell in metadata-rows when the grid is edited
         handle-cell-edited (uix/use-callback
                             (fn [id-value field-kw new-value]
-                              (set-metadata-rows!
-                               (mapv (fn [row]
-                                       (if (= (get row (-> active-cols first :key)) id-value)
-                                         (assoc row field-kw new-value)
-                                         row))
-                                     metadata-rows)))
-                            [metadata-rows active-cols set-metadata-rows!])
+                              (let [id-key (-> active-cols first :key)]
+                                (state/update-value! :metadata-rows
+                                                     (partial mapv (fn [row]
+                                                                     (if (= (get row id-key) id-value)
+                                                                       (assoc row field-kw new-value)
+                                                                       row))))))
+                            [active-cols])
 
         ;; Stable callback that reads latest values from refs
         update-panel-max-height
@@ -447,8 +352,8 @@
                                                      (:svg-padding-x LAYOUT) (:svg-padding-y LAYOUT)
                                                      left-shift)]
                                         (if shift?
-                                          (set-selected-ids! (fn [ids] (into (or ids #{}) hit-ids)))
-                                          (set-selected-ids! hit-ids))))))
+                                          (state/update-value! :selected-ids into hit-ids)
+                                          (state/set-value! :selected-ids hit-ids))))))
                                 (set-drag-rect! nil)
                                 (.removeEventListener js/document "mousemove" on-move)
                                 (.removeEventListener js/document "mouseup" on-up-fn))]
@@ -477,9 +382,9 @@
                            :scale-origin scale-origin
                            :left-shift-px left-shift-px
                            :tree-metadata-gap-px tree-metadata-gap-px
-                           :set-left-shift-px! set-left-shift-px!
-                           :set-tree-metadata-gap-px! set-tree-metadata-gap-px!
-                           :set-active-cols! set-active-cols!
+                           :set-left-shift-px! (state/setter :left-shift-px)
+                           :set-tree-metadata-gap-px! (state/setter :tree-metadata-gap-px)
+                           :set-active-cols! (state/setter :active-cols)
                            :width svg-width})
 
           ($ :svg {:id "phylo-svg"
@@ -539,7 +444,7 @@
                                      :highlights merged-highlights
                                      :selected-ids selected-ids
                                      :active-reference-node-id active-reference-node-id
-                                     :set-active-reference-node-id! set-active-reference-node-id!
+                                     :set-active-reference-node-id! (state/setter :active-reference-node-id)
                                      :on-toggle-selection toggle-selection
                                      :on-select-subtree select-subtree
                                      :align-leaf-labels align-leaf-labels})
@@ -572,12 +477,12 @@
                                   :title "Legend"
                                   :sections legend-sections
                                   :position legend-pos
-                                  :set-position! set-legend-pos!
+                                  :set-position! (state/setter :legend-pos)
                                   :collapsed? legend-collapsed?
-                                  :set-collapsed! set-legend-collapsed!
+                                  :set-collapsed! (state/setter :legend-collapsed?)
                                   :labels legend-labels
-                                  :set-labels! set-legend-labels!
-                                  :on-close (fn [] (set-legend-visible! false))}))))
+                                  :set-labels! (state/setter :legend-labels)
+                                  :on-close (fn [] (state/set-value! :legend-visible? false))}))))
 
        ;; Selection bar (above the grid)
        ($ SelectionBar {:max-panel-height panel-max-height})
@@ -589,20 +494,16 @@
                             :min-height 0
                             :max-height panel-max-height
                             :on-height-change (fn [new-h]
-                                                (set-metadata-panel-height! new-h)
-                                                (set-metadata-panel-last-drag-height! new-h))}
+                                                (swap! state/!state assoc
+                                                       :metadata-panel-height new-h
+                                                       :metadata-panel-last-drag-height new-h))}
             ($ MetadataGrid {:metadata-rows metadata-rows
                              :active-cols active-cols
                              :tips tips
                              :selected-ids selected-ids
-                             :on-cols-reordered set-active-cols!
-                             :on-selection-changed set-selected-ids!
+                             :on-cols-reordered (state/setter :active-cols)
+                             :on-selection-changed (state/setter :selected-ids)
                              :on-cell-edited handle-cell-edited}))))))
-
-(defui-with-spec TreeViewer
-  [{:spec :app.specs/tree-viewer-props :props props}]
-  ($ TreeViewer* props))
-#_(def TreeViewer TreeViewer*)
 
 (defui EmptyState
   "Placeholder shown when no tree is loaded.
@@ -648,154 +549,59 @@
                        :margin 0}}
            "Load a Newick file using the toolbar above."))))
 
-(s/def :app.specs/tree-container-props
-  (s/keys :req-un [:app.specs/width-px]
-          :opt-un [:app.specs/component-height-px]))
+(defui TreeContainer
+  "Derives display data from app state and renders [[TreeViewer]].
 
-(defui TreeContainer*
-  "Intermediate component that bridges state context and pure rendering.
+  Positions the tree via [[tree/position-tree]] and joins metadata onto
+  its leaves via [[tree/enrich-leaves]]. The stages are memoized
+  separately so that metadata changes don't recompute the layout.
+  When no tree is loaded, renders [[EmptyState]] instead.
 
-  Reads raw state from context via [[state/use-app-state]], derives
-  the positioned tree via [[tree/parse-and-position]] or
-  [[tree/position-tree]] (when a pre-parsed tree is available, e.g.
-  from Nextstrain import), and enriches leaves via
-  [[tree/enrich-leaves]]. Both stages are memoized separately so that
-  metadata changes don't re-parse the Newick string.
-  When no tree is available, renders [[EmptyState]] instead."
+  Props:
+  - `:width-px`            - total available width in pixels
+  - `:component-height-px` - total available height in pixels (optional)"
   [{:keys [width-px component-height-px]}]
-  (let [{:keys [newick-str
-                parsed-tree
-                metadata-rows set-metadata-rows!
-                active-cols set-active-cols!
-                x-mult
-                y-mult
-                show-internal-markers
-                show-distance-from-origin
-                scale-origin
-                show-scale-gridlines
-                show-pixel-grid
-                col-spacing
-                left-shift-px set-left-shift-px!
-                tree-metadata-gap-px set-tree-metadata-gap-px!
-                highlights
-                selected-ids set-selected-ids!
-                metadata-panel-collapsed
-                metadata-panel-height set-metadata-panel-height!
-                metadata-panel-last-drag-height set-metadata-panel-last-drag-height!
-                color-by-enabled?
-                color-by-field
-                color-by-palette
-                color-by-type-override
-                legend-pos set-legend-pos!
-                legend-collapsed? set-legend-collapsed!
-                legend-labels set-legend-labels!
-                legend-visible? set-legend-visible!
-                active-reference-node-id set-active-reference-node-id!
-                positioned-tree set-positioned-tree!
-                show-distance-from-node
-                branch-length-mult
-                scale-units-label
-                align-leaf-labels]} (state/use-app-state)
+  (let [{:keys [metadata-rows active-cols branch-length-mult
+                show-distance-from-node active-reference-node-id]
+         parsed-tree :tree} (state/use-app-state)
 
-        ;; Stage 1: parse + position — re-runs when newick-str or parsed-tree changes.
-        ;; When parsed-tree is available (e.g. Nextstrain import), uses it directly
-        ;; via position-tree, skipping the Newick parse step.
-        {:keys [tree raw-tips max-depth]}
+        ;; Stage 1: layout
+        {:keys [tree max-depth]
+         raw-tips :tips}
         (uix/use-memo
-         (fn []
-           (cond
-             parsed-tree
-             (let [{:keys [tree tips max-depth]} (tree/position-tree parsed-tree)]
-               (set-positioned-tree! tree)  ;; <-- Save it
-               {:tree tree :raw-tips tips :max-depth max-depth})
+         (fn [] (when parsed-tree (tree/position-tree parsed-tree)))
+         [parsed-tree])
 
-             (and (string? newick-str) (not (str/blank? newick-str)))
-             (let [{:keys [tree tips max-depth]} (tree/parse-and-position newick-str)]
-               (set-positioned-tree! tree)  ;; <-- Save it
-               {:tree tree :raw-tips tips :max-depth max-depth})))
-         [newick-str parsed-tree set-positioned-tree!])
-
-        ;; Stage 2: enrich leaves with metadata — re-runs when metadata or cols change
+        ;; Stage 2: join metadata onto leaves
         tips (uix/use-memo
               (fn [] (when raw-tips
                        (tree/enrich-leaves raw-tips metadata-rows active-cols)))
               [raw-tips metadata-rows active-cols])
 
-        ;; Stage 3: pairwise distances from ctrl-clicked reference node to ALL leaf nodes.
-        ;; Re-runs when the toggle, reference node, tree, tips, or multiplier changes.
-        ;; Returns nil when the toggle is off or prerequisites are missing.
+        ;; Stage 3: distances from the ctrl-clicked reference node to all leaves.
+        ;; nil when the toggle is off or no reference node is set.
+        reference-node-id (when show-distance-from-node active-reference-node-id)
         node-distances
         (uix/use-memo
          (fn []
-           (when (and show-distance-from-node
-                      active-reference-node-id
-                      positioned-tree
-                      (seq tips))
-             (let [bl-mult (or branch-length-mult 1)]
-               (reduce (fn [acc {:keys [name id]}]
-                         (let [d (tree/distance-between positioned-tree active-reference-node-id id)]
-                           (if d (assoc acc name (* d bl-mult)) acc)))
-                       {}
-                       tips))))
-         [show-distance-from-node active-reference-node-id positioned-tree tips branch-length-mult])
+           (when (and reference-node-id tree)
+             (reduce (fn [acc {:keys [name id]}]
+                       (if-let [d (tree/distance-between tree reference-node-id id)]
+                         (assoc acc name (* d branch-length-mult))
+                         acc))
+                     {}
+                     raw-tips)))
+         [reference-node-id tree raw-tips branch-length-mult])
 
-        ;; Name of the reference node for the context label (nil for unnamed internal nodes).
         reference-node-name
-        (when (and show-distance-from-node active-reference-node-id positioned-tree)
-          (-> (tree/find-path-to-node positioned-tree active-reference-node-id) last :name))]
+        (when (and reference-node-id tree)
+          (tree/node-name tree reference-node-id))]
     (if tree
       ($ TreeViewer {:tree tree
                      :tips tips
                      :max-depth max-depth
-                     :active-cols active-cols
-                     :x-mult x-mult
-                     :y-mult y-mult
-                     :show-internal-markers show-internal-markers
-                     :show-distance-from-origin show-distance-from-origin
-                     :scale-origin scale-origin
-                     :show-scale-gridlines show-scale-gridlines
-                     :show-pixel-grid show-pixel-grid
-                     :col-spacing col-spacing
-                     :left-shift-px left-shift-px
-                     :tree-metadata-gap-px tree-metadata-gap-px
-                     :set-left-shift-px! set-left-shift-px!
-                     :set-tree-metadata-gap-px! set-tree-metadata-gap-px!
-                     :highlights highlights
-                     :color-by-enabled? color-by-enabled?
-                     :color-by-field color-by-field
-                     :color-by-palette color-by-palette
-                     :color-by-type-override color-by-type-override
-                     :legend-pos legend-pos
-                     :legend-collapsed? legend-collapsed?
-                     :legend-labels legend-labels
-                     :legend-visible? legend-visible?
-                     :set-legend-pos! set-legend-pos!
-                     :set-legend-collapsed! set-legend-collapsed!
-                     :set-legend-labels! set-legend-labels!
-                     :set-legend-visible! set-legend-visible!
-                     :active-reference-node-id active-reference-node-id
-                     :set-active-reference-node-id! set-active-reference-node-id!
-                     :selected-ids selected-ids
-                     :metadata-rows metadata-rows
-                     :metadata-panel-collapsed metadata-panel-collapsed
-                     :metadata-panel-height metadata-panel-height
-                     :metadata-panel-last-drag-height metadata-panel-last-drag-height
-                     :set-metadata-panel-height! set-metadata-panel-height!
-                     :set-metadata-panel-last-drag-height! set-metadata-panel-last-drag-height!
-                     :width-px width-px
-                     :set-active-cols! set-active-cols!
-                     :set-selected-ids! set-selected-ids!
-                     :set-metadata-rows! set-metadata-rows!
-                     :component-height-px component-height-px
-                     :branch-length-mult branch-length-mult
-                     :scale-units-label scale-units-label
                      :node-distances node-distances
-                     :show-distance-from-node show-distance-from-node
                      :reference-node-name reference-node-name
-                     :align-leaf-labels align-leaf-labels})
+                     :width-px width-px
+                     :component-height-px component-height-px})
       ($ EmptyState {:component-height-px component-height-px}))))
-
-(defui-with-spec TreeContainer
-  [{:spec :app.specs/tree-container-props :props props}]
-  ($ TreeContainer* props))
-#_(def TreeContainer TreeContainer*)
