@@ -2,7 +2,7 @@
   "Toolbar and control panel components.
 
   Contains [[Toolbar]] (file loaders, sliders, toggles). Reads shared
-  state from React context via [[app.state/use-app-state]]."
+  state via [[app.state/use-app-state]]."
   (:require [uix.core :as uix :refer [defui $]]
             [app.csv :as csv]
             [clojure.string :as str]
@@ -50,33 +50,43 @@
    :border-radius "8px"
    :background "#ffffff"})
 
+;; ===== Import handlers =====
+
+(defn- load-arborview!
+  "Loads the tree and metadata from an ArborView HTML export.
+  Keeps the current tree when the file does not contain one."
+  [content]
+  (let [{:keys [newick-str metadata-raw]} (arbor/parse-arborview-html content)
+        new-tree (newick/parse-newick newick-str)
+        metadata (when metadata-raw
+                   (csv/parse-metadata metadata-raw (:default-col-width LAYOUT)))]
+    (swap! state/!state
+           (fn [state]
+             (cond-> (state/load-tree state (or new-tree (:tree state)))
+               metadata (state/load-metadata metadata))))))
+
 ;; ===== Main Toolbar =====
 
 (defui Toolbar
   "Renders the control panel with file loaders, layout sliders, and toggles.
 
-  Reads all state from [[app.state/app-context]] via [[app.state/use-app-state]],
-  so this component requires no props."
+  Reads all state via [[app.state/use-app-state]], so this component
+  requires no props."
   [_props]
-  (let [{:keys [newick-str set-newick-str!
-                parsed-tree set-parsed-tree!
-                positioned-tree set-positioned-tree!
-                x-mult set-x-mult!
-                y-mult set-y-mult!
-                col-spacing set-col-spacing!
-                tree-metadata-gap-px set-tree-metadata-gap-px!
-                show-internal-markers set-show-internal-markers!
-                show-scale-gridlines set-show-scale-gridlines!
-                show-distance-from-origin set-show-distance-from-origin!
-                show-distance-from-node set-show-distance-from-node!
-                scale-origin set-scale-origin!
-                show-pixel-grid set-show-pixel-grid!  ;; Temporarily disabled pixel grid, these aren't needed but will be if pixel grid is re-enabled.
-                set-metadata-rows! set-active-cols!
-                set-selected-ids! set-highlights!
-                branch-length-mult set-branch-length-mult!
-                scale-units-label set-scale-units-label!
-                active-reference-node-id set-active-reference-node-id!
-                align-leaf-labels set-align-leaf-labels!]} (state/use-app-state)
+  (let [{:keys [tree
+                x-mult y-mult
+                col-spacing tree-metadata-gap-px
+                show-internal-markers show-scale-gridlines
+                show-distance-from-origin show-distance-from-node
+                scale-origin align-leaf-labels
+                branch-length-mult scale-units-label
+                active-reference-node-id]} (state/use-app-state)
+        reference-node-name
+        (uix/use-memo
+         (fn []
+           (when (and tree show-distance-from-node active-reference-node-id)
+             (tree/node-name (tree/assign-node-ids tree) active-reference-node-id)))
+         [tree show-distance-from-node active-reference-node-id])
         ;; Local draft for the multiplier so the user can freely edit the
         ;; text field (including clearing it) before pressing Apply.
         [draft-mult set-draft-mult!] (uix/use-state (str branch-length-mult))
@@ -141,21 +151,15 @@
                                  :accept ".nwk,.newick,.tree,.txt"
                                  :style {:font-family toolbar-font :font-size "12px" :color navy}
                                  :on-change #(io/read-file! % (fn [content]
-                                                                (set-newick-str! (.trim content))
-                                                                (set-parsed-tree! nil)
-                                                                (set-metadata-rows! [])
-                                                                (set-active-cols! [])
-                                                                (set-selected-ids! #{})
-                                                                (set-highlights! {})))}))
+                                                                (swap! state/!state state/load-tree (newick/parse-newick content))))}))
                    ($ :div {:style {:display "flex" :align-items "center" :gap "6px"}}
                       ($ :label {:style label-style} "Metadata")
                       ($ :input {:type "file"
                                  :accept ".csv,.tsv,.txt"
                                  :style {:font-family toolbar-font :font-size "12px" :color navy}
                                  :on-change #(io/read-file! % (fn [content]
-                                                                (let [{:keys [headers data]} (csv/parse-metadata content (:default-col-width LAYOUT))]
-                                                                  (set-metadata-rows! data)
-                                                                  (set-active-cols! headers))))})))
+                                                                (swap! state/!state state/load-metadata
+                                                                       (csv/parse-metadata content (:default-col-width LAYOUT)))))})))
                 ($ :div {:style section-style}
                    ($ :div {:style {:display "flex" :align-items "center" :gap "6px"}}
                       ($ :label {:style label-style} "ArborView HTML")
@@ -163,33 +167,15 @@
                                  :accept ".html,.htm"
                                  :style {:font-family toolbar-font :font-size "12px" :color navy}
                                  :on-change #(io/read-file! % (fn [content]
-                                                                (let [{:keys [newick-str metadata-raw]} (arbor/parse-arborview-html content)]
-                                                                  (when newick-str
-                                                                    (set-newick-str! (str/trim newick-str)))
-                                                                  (set-parsed-tree! nil)
-                                                                  (if metadata-raw
-                                                                    (let [{:keys [headers data]} (csv/parse-metadata metadata-raw (:default-col-width LAYOUT))]
-                                                                      (set-metadata-rows! data)
-                                                                      (set-active-cols! headers))
-                                                                    (do
-                                                                      (set-metadata-rows! [])
-                                                                      (set-active-cols! [])))
-                                                                  (set-selected-ids! #{})
-                                                                  (set-highlights! {}))))}))
+                                                                (load-arborview! content)))}))
                    ($ :div {:style {:display "flex" :align-items "center" :gap "6px"}}
                       ($ :label {:style label-style} "Nextstrain JSON")
                       ($ :input {:type "file"
                                  :accept ".json"
                                  :style {:font-family toolbar-font :font-size "12px" :color navy}
                                  :on-change #(io/read-file! % (fn [content]
-                                                                (let [{:keys [newick-str parsed-tree]} (nextstrain/parse-nextstrain-json content)]
-                                                                  (when newick-str
-                                                                    (set-newick-str! (str/trim newick-str))
-                                                                    (set-parsed-tree! parsed-tree)
-                                                                    (set-metadata-rows! [])
-                                                                    (set-active-cols! [])
-                                                                    (set-selected-ids! #{})
-                                                                    (set-highlights! {})))))}))))
+                                                                (when-let [tree (:tree (nextstrain/parse-nextstrain-json content))]
+                                                                  (swap! state/!state state/load-tree tree))))}))))
 
              ;; ── Export ──
              ($ :div {:style (merge group-style {:margin-left "auto"})}
@@ -251,38 +237,36 @@
                       ($ :input {:type "checkbox"
                                  :checked align-leaf-labels
                                  :style {:accent-color navy}
-                                 :on-change #(set-align-leaf-labels! (not align-leaf-labels))})
+                                 :on-change #(state/set-value! :align-leaf-labels (not align-leaf-labels))})
                       "Align Labels")
                    ($ :label {:style (merge label-style {:display "flex" :align-items "center" :gap "4px" :cursor "pointer"})}
                       ($ :input {:type "checkbox"
                                  :checked show-internal-markers
                                  :style {:accent-color navy}
-                                 :on-change #(set-show-internal-markers! (not show-internal-markers))})
+                                 :on-change #(state/set-value! :show-internal-markers (not show-internal-markers))})
                       "Internal Nodes")
                    ($ :label {:style (merge label-style {:display "flex" :align-items "center" :gap "4px" :cursor "pointer"})}
                       ($ :input {:type "checkbox"
                                  :checked show-scale-gridlines
                                  :style {:accent-color navy}
-                                 :on-change #(set-show-scale-gridlines! (not show-scale-gridlines))})
+                                 :on-change #(state/set-value! :show-scale-gridlines (not show-scale-gridlines))})
                       "Scale Lines")
                    ($ :label {:style (merge label-style {:display "flex" :align-items "center" :gap "4px" :cursor "pointer"})}
                       ($ :input {:type "checkbox"
                                  :checked show-distance-from-origin
                                  :style {:accent-color navy}
-                                 :on-change #(set-show-distance-from-origin! (not show-distance-from-origin))})
+                                 :on-change #(state/set-value! :show-distance-from-origin (not show-distance-from-origin))})
                       "Dist. from Origin")
                    ($ :label {:style (merge label-style {:display "flex" :align-items "center" :gap "4px" :cursor "pointer"})}
                       ($ :input {:type "checkbox"
                                  :checked show-distance-from-node
                                  :style {:accent-color navy}
-                                 :on-change #(set-show-distance-from-node! (not show-distance-from-node))})
+                                 :on-change #(state/set-value! :show-distance-from-node (not show-distance-from-node))})
                       "Dist. from Node")
                    (when show-distance-from-node
                      ($ :div {:style {:font-size "11px" :color "#8893a2" :font-style "italic" :padding-left "2px" :white-space "nowrap"}}
                         (if active-reference-node-id
-                          (let [ref-name (when positioned-tree
-                                           (-> (tree/find-path-to-node positioned-tree active-reference-node-id) last :name))]
-                            (str "From: " (if (and ref-name (not (str/blank? ref-name))) ref-name "(internal node)")))
+                          (str "From: " (if (str/blank? reference-node-name) "(internal node)" reference-node-name))
                           "Ctrl-click a node to set reference")))
                    ($ :div {:style {:display "flex" :align-items "center" :gap "6px"}}
                       ($ :label {:style label-style} "Scale Origin")
@@ -294,7 +278,7 @@
                                           :border-radius "6px"
                                           :padding "2px 6px"
                                           :background "#ffffff"}
-                                  :on-change #(set-scale-origin! (keyword (.. % -target -value)))}
+                                  :on-change #(state/set-value! :scale-origin (keyword (.. % -target -value)))}
                          ($ :option {:value "tips"} "Tips")
                          ($ :option {:value "root"} "Root")))))
 
@@ -315,7 +299,7 @@
                                       :padding "2px 6px"}
                               :on-change #(set-draft-mult! (.. % -target -value))})
                    ($ :button {:disabled (not draft-mult-valid?)
-                               :on-click #(set-branch-length-mult! (js/parseFloat draft-mult))
+                               :on-click #(state/set-value! :branch-length-mult (js/parseFloat draft-mult))
                                :title "Apply multiplier"
                                :style {:font-family toolbar-font
                                        :font-size "12px"
@@ -329,7 +313,7 @@
                       "Apply")
                    ($ :button {:on-click (fn [_]
                                            (set-draft-mult! "1")
-                                           (set-branch-length-mult! 1))
+                                           (state/set-value! :branch-length-mult 1))
                                :title "Reset multiplier to 1"
                                :style {:font-family toolbar-font
                                        :font-size "12px"
@@ -353,7 +337,7 @@
                                       :border "1px solid #cfd6de"
                                       :border-radius "6px"
                                       :padding "2px 6px"}
-                              :on-change #(set-scale-units-label! (.. % -target -value))}))))
+                              :on-change #(state/set-value! :scale-units-label (.. % -target -value))}))))
 
           ;; ── Row 3: Sliders | Tree Actions ──
           ($ :div {:style {:display "flex"
@@ -376,40 +360,34 @@
                               :min 0.05 :max 1.5 :step 0.01
                               :value x-mult
                               :style {:width "80px" :accent-color navy}
-                              :on-change #(set-x-mult! (js/parseFloat (.. % -target -value)))}))
+                              :on-change #(state/set-value! :x-mult (js/parseFloat (.. % -target -value)))}))
                 ($ :div {:style section-style}
                    ($ :label {:style label-style} "Height")
                    ($ :input {:type "range"
                               :min 10 :max 100
                               :value y-mult
                               :style {:width "80px" :accent-color navy}
-                              :on-change #(set-y-mult! (js/parseInt (.. % -target -value) 10))}))
+                              :on-change #(state/set-value! :y-mult (js/parseInt (.. % -target -value) 10))}))
                 ($ :div {:style section-style}
                    ($ :label {:style label-style} "Tree-Metadata Gap")
                    ($ :input {:type "range"
                               :min -50 :max 200 :step 1
                               :value tree-metadata-gap-px
                               :style {:width "80px" :accent-color navy}
-                              :on-change #(set-tree-metadata-gap-px! (js/parseInt (.. % -target -value) 10))}))
+                              :on-change #(state/set-value! :tree-metadata-gap-px (js/parseInt (.. % -target -value) 10))}))
                 ($ :div {:style section-style}
                    ($ :label {:style label-style} "Metadata Columns")
                    ($ :input {:type "range"
                               :min 0 :max 50 :step 1
                               :value col-spacing
                               :style {:width "64px" :accent-color navy}
-                              :on-change #(set-col-spacing! (js/parseInt (.. % -target -value) 10))})))
+                              :on-change #(state/set-value! :col-spacing (js/parseInt (.. % -target -value) 10))})))
 
              ;; ── Tree Actions ──
              ($ :div {:style group-style}
                 ($ :div {:style section-style}
                    ($ :button {:disabled (nil? active-reference-node-id)
-                               :on-click (fn [_]
-                                           (when (and active-reference-node-id positioned-tree)
-                                             (let [rerooted (tree/reroot-on-branch positioned-tree active-reference-node-id)]
-                                               (when rerooted
-                                                 (set-parsed-tree! rerooted)
-                                                 (set-newick-str! (newick/map->newick rerooted))
-                                                 (set-active-reference-node-id! nil)))))
+                               :on-click (fn [_] (swap! state/!state state/reroot))
                                :style {:font-family toolbar-font :font-size "12px" :font-weight 600
                                        :color (if (nil? active-reference-node-id) "#999" navy)
                                        :padding "2px 8px"
@@ -418,28 +396,16 @@
                                        :border (str "1px solid " (if (nil? active-reference-node-id) "#ccc" navy))
                                        :border-radius "6px"}}
                       "Re-root Tree")
-                   ($ :button {:disabled (not (or newick-str parsed-tree))
-                               :on-click (fn [_]
-                                           (let [current-tree (or parsed-tree
-                                                                  (when newick-str
-                                                                    (newick/newick->map newick-str)))
-                                                 ladderized (tree/ladderize current-tree :ascending)]
-                                             (set-parsed-tree! ladderized)
-                                             (set-newick-str! (newick/map->newick ladderized))))
+                   ($ :button {:disabled (nil? tree)
+                               :on-click (fn [_] (swap! state/!state state/ladderize :ascending))
                                :style {:font-family toolbar-font :font-size "12px" :font-weight 600
                                        :color navy :padding "2px 8px" :cursor "pointer"
                                        :background "#f0f2f5"
                                        :border (str "1px solid " navy)
                                        :border-radius "6px"}}
                       "Ladderize ↓")
-                   ($ :button {:disabled (not (or newick-str parsed-tree))
-                               :on-click (fn [_]
-                                           (let [current-tree (or parsed-tree
-                                                                  (when newick-str
-                                                                    (newick/newick->map newick-str)))
-                                                 ladderized (tree/ladderize current-tree :descending)]
-                                             (set-parsed-tree! ladderized)
-                                             (set-newick-str! (newick/map->newick ladderized))))
+                   ($ :button {:disabled (nil? tree)
+                               :on-click (fn [_] (swap! state/!state state/ladderize :descending))
                                :style {:font-family toolbar-font :font-size "12px" :font-weight 600
                                        :color navy :padding "2px 8px" :cursor "pointer"
                                        :background "#f0f2f5"

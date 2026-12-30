@@ -77,30 +77,18 @@ Custom generators for recursive and domain specs live in `src/dev/app/spec_gener
 The `app.generative-test` namespace contains:
 
 - **`defspec` tests** — Property-based tests for Newick round-trip, tree invariants, date parsing, etc.
-- **`stest/check` tests** — Generative testing of fdef'd functions (`newick->map`, `count-tips`, `parse-date`, `calculate-scale-unit`, etc.)
+- **`stest/check` tests** — Generative testing of fdef'd functions (`newick->map`, `position-tree`, `parse-date`, `calculate-scale-unit`, etc.)
 
 Shared generators for tests live in `src/test/app/generators.cljs`.
 
 
-## Component Prop Validation (Dev Only)
+## Adding App State
 
-Component prop specs are colocated with their components, but the validation logic lives in `app.specs`:
+1. Add an entry to `app.state/fields` with a `:default` and a `:valid?` predicate. Export and import pick it up automatically.
+2. Read it with `use-app-state`, write it with `set-value!`, `update-value!`, or `(setter :key)`.
+3. If an action changes several keys at once, write a pure `state -> state` function in `app.state` and test it in `state_test.cljs`.
 
-- `app.specs.clj` defines `defui-with-spec`, a macro that wraps `defui` and calls `validate-spec!` in dev.
-- `app.specs.cljs` defines the specs and the `validate-spec!` helper.
-
-Example usage:
-
-```clojure
-(defui-with-spec TreeNode
-  [{:spec :app.specs/tree-node-props :props props
-    :opts {:check-unexpected-keys? true}}]
-  ($ TreeNode* props))
-```
-
-Notes:
-- The macro keeps UIx prop handling intact, so props are still converted as usual.
-- Validation runs only under `goog.DEBUG`, so release builds are unaffected.
+`!state` is a `defonce`, so reload the page after adding a key while the dev server is running.
 
 ## Adding a New Metadata Column Feature
 
@@ -140,7 +128,7 @@ TSX sources live in `src/tsx/components/` and compile to `src/gen/components/` (
 
 ## Modifying Tree Layout
 
-The layout algorithm in `app.tree/prepare-tree` is a multi-step pipeline:
+The layout algorithm in `app.tree/position-tree` is a multi-step pipeline:
 
 1. `assign-y-coords` — depth-first traversal assigning sequential y values to leaves
 2. `assign-x-coords` — depth-first traversal accumulating branch lengths as x values

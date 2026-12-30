@@ -35,6 +35,12 @@
       ;; (second round-trip equals first)
       (= re-serial (newick/map->newick (newick/newick->map re-serial))))))
 
+(defspec tree-rows-round-trip num-tests
+  (prop/for-all [tree-map (g/gen-tree-map 3 3)]
+    (let [rows (tree/tree->rows tree-map)]
+      (and (s/valid? ::specs/tree-rows rows)
+           (= tree-map (tree/rows->tree rows))))))
+
 ;; ===== Tree Invariants =====
 
 (defspec count-tips-equals-get-leaves num-tests
@@ -127,11 +133,11 @@
       (is (check-passed? results)
           (str "map->newick failed: " (pr-str results))))))
 
-(deftest stest-check-count-tips
-  (testing "count-tips conforms to fdef contract"
-    (let [results (stest/check `tree/count-tips check-opts)]
+(deftest stest-check-position-tree
+  (testing "position-tree conforms to fdef contract"
+    (let [results (stest/check `tree/position-tree check-opts)]
       (is (check-passed? results)
-          (str "count-tips failed: " (pr-str results))))))
+          (str "position-tree failed: " (pr-str results))))))
 
 (deftest stest-check-parse-date
   (testing "parse-date conforms to fdef contract"

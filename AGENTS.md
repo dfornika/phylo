@@ -47,8 +47,8 @@ src/main/app/
   layout.cljs   — Central layout constants for the Phylo tree viewer
   newick.cljs   — recursive-descent Newick parser (pure functions)
   scale.cljs    — Scale tick calculation, origin-aware label formatting
-  specs.cljs    — clojure.spec.alpha specs for all data structures & fns
-  state.cljs    — defonce atoms, React context provider, use-app-state hook
+  specs.cljs    — clojure.spec.alpha specs for tree/metadata data & pure fns
+  state.cljs    — single state atom, field declarations, transitions, export/import
   tree.cljs     — Functions for phylogenetic tree layout and analysis
   util.cljs     — Small shared helpers (client->svg, clamp)
 
@@ -81,8 +81,8 @@ src/test/app/
   newick_test.cljs            — Newick parser tests (tokenize, newick->map)
   nextstrain_import_test.cljs — Import of trees from Nextstrain JSON files
   scale_test.cljs             — Dynamic scale bar major/minor ticks
-  specs_test.cljs             — Spec utility tests and s/exercise smoke tests
-  state_test.cljs             — State export/import round-trip tests
+  specs_test.cljs             — Spec tests and s/exercise smoke tests
+  state_test.cljs             — State transitions and export/import tests
   tree_test.cljs              — Manipulation/query of phylogenetic tree
 
 src/dev/
@@ -103,16 +103,16 @@ Dockerfile            — Multi-stage build (Clojure + nginx)
 
 ## Architecture at a Glance
 
-**Data flow:** Newick string → parsed tree map → positioned tree (x/y coords) → SVG + metadata columns
+**Data flow:** Newick string → parsed tree map (held in app state) → positioned tree (x/y coords) → SVG + metadata columns
 
-**State management:** All shared state lives in `defonce` atoms in `app.state`. Components access state via a single React context (`app-context`) provided by `AppStateProvider`. The `use-app-state` hook returns a map of values + setter functions. `TreeContainer` derives the positioned tree (via `prepare-tree`) and passes it as props to `PhylogeneticTree`, which is a pure rendering component. `defonce` atoms survive hot reloads; `uix.dev` preload enables React fast-refresh.
+**State management:** All shared state is one map in a single `defonce` atom, `app.state/!state`. Every key is declared once in `app.state/fields` with its default and import check. Components read it with the `use-app-state` hook and write it with `set-value!`, `update-value!`, or `(setter :key)`. Changes that touch several keys are pure `state -> state` functions (`load-tree`, `load-metadata`, `reroot`, `ladderize`) applied with `swap!`. `TreeContainer` derives the positioned tree from `:tree`; it is never stored. The atom survives hot reloads; the `uix.dev` preload enables React fast-refresh.
 
 **Component hierarchy:**
 ```
-app → AppStateProvider → TreeContainer → PhylogeneticTree → Toolbar, StickyHeader, TreeNode, MetadataColumn
+app → TreeContainer → TreeViewer → Toolbar, StickyHeader, PhylogeneticTree → TreeNode, MetadataTable, SelectionBar, MetadataGrid
 ```
 
-- `Toolbar` and `TreeContainer` read state from context (no prop drilling)
+- `Toolbar`, `SelectionBar`, `TreeContainer`, and `TreeViewer` read state with `use-app-state` (no prop drilling)
 - `PhylogeneticTree` is a pure rendering component — all data arrives via props
 - Leaf components (`TreeNode`, `Branch`, `MetadataColumn`, `StickyHeader`) receive computed data as props
 
@@ -124,9 +124,8 @@ UIx is a thin Clojure-idiomatic wrapper around React 19. Key patterns used:
 - `$` — JSX-like element creation: `($ :div {:style {...}} child)`
 - `uix/use-state`, `uix/use-memo`, `uix/use-effect` — standard React hooks
 - `uix/use-atom` — subscribes to a Clojure atom (uses `useSyncExternalStore` internally)
-- `uix/create-context` / `uix/use-context` — React context API
 
-**Important:** UIx component names follow PascalCase convention in the source (`TreeNode`, `AppStateProvider`) but are defined with `defui`.
+**Important:** UIx component names follow PascalCase convention in the source (`TreeNode`, `TreeViewer`) but are defined with `defui`.
 
 ## Common Pitfalls
 
@@ -136,11 +135,15 @@ UIx is a thin Clojure-idiomatic wrapper around React 19. Key patterns used:
 
 3. **Test target:** Tests use `:node-test` (runs in Node.js, not a browser). Components that touch the DOM can't be tested here — only pure functions.
 
-4. **defonce atoms:** Don't wrap atom initialization in `def` — use `defonce` so hot reloads don't reset state. If you add new state, follow the pattern in `app.state`.
+4. **Adding state:** Add one entry to `app.state/fields`; defaults, export, and import follow from it. Don't create new atoms, and don't store values that can be derived from other keys. `!state` is a `defonce`, so a new key is nil until the page is reloaded.
+
+   **Newick is only a file format:** parse it when a file is loaded and work with the tree map from then on. Don't put Newick strings in app state.
 
 5. **Metadata first column = ID:** The first column in uploaded CSV/TSV is treated as the identifier that joins metadata to tree tip names. This is implicit (not configurable).
 
 6. **Specs are instrumented in dev:** The `app.dev-preload` namespace calls `stest/instrument` on all fdef'd functions at load time (via shadow-cljs preloads). This provides automatic runtime checks during development. In release builds, instrumentation is stripped. Custom generators for recursive specs (e.g. `::tree-node`) live in `src/dev/app/spec_generators.cljs` — they must NOT be required from `src/main/` namespaces because `test.check` is a dev/test-only dependency.
+
+   Specs cover tree and metadata *data* and the pure functions that use it. Don't add specs for component props, setters, or single state keys, and don't add an `fdef` to a function that recurses through its own var over a tree (instrumentation would re-validate every subtree).
 
 7. **Generator isolation:** `clojure.test.check` is only on the `:dev` and `:test` classpath aliases. Never add a `test.check` require to any namespace under `src/main/`. Generator registrations (`s/with-gen`) belong in `src/dev/app/spec_generators.cljs`.
 
@@ -166,8 +169,8 @@ git push --set-upstream origin feature-name
 - **color_test:** Palette helpers, gradient/legend builders, `build-color-map`
 - **date_test:** Date parsing, normalization, epoch conversion
 - **scale_test:** Scale tick calculation, major/minor ticks
-- **state_test:** State export/import round-trip serialization
-- **specs_test:** `get-allowed-keys`, `validate-spec!`, `s/exercise` smoke tests for key specs
+- **state_test:** State transitions (`load-tree`, `reroot`, `ladderize`), export/import round-trip, opening version 1 exports
+- **specs_test:** recursive `::positioned-node` checks, `s/exercise` smoke tests for key specs
 - **generative_test:** Property-based `defspec` tests (Newick round-trip, tree invariants) + `stest/check` tests for 8 fdef'd functions
 - **arborview_import_test / nextstrain_import_test / export_html_test:** Import/export integration tests
 

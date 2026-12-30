@@ -3,7 +3,7 @@
 
   Contains [[Branch]], [[TreeNode]], and [[PhylogeneticTree]] — the
   recursive SVG components that draw the tree topology. All data
-  arrives via props; these components do not access React context.
+  arrives via props; these components do not read app state.
 
   Highlighting uses a two-tier model:
   - `highlights` — persistent map of `{leaf-name -> color-string}` for
@@ -13,26 +13,15 @@
 
   Clicking a leaf node toggles its membership in `selected-ids`,
   which is reflected in both the tree and the AG-Grid table."
-  (:require [cljs.spec.alpha :as s]
-            [uix.core :refer [defui $]]
+  (:require [uix.core :refer [defui $]]
             [app.layout :refer [LAYOUT]]
-            [app.scale :as scale]
-            [app.specs :as specs])
-  (:require-macros [app.specs :refer [defui-with-spec]]))
+            [app.scale :as scale]))
 
-(s/def :app.specs/branch-props
-  (s/keys :req-un [:app.specs/x
-                   :app.specs/y
-                   :app.specs/parent-x
-                   :app.specs/parent-y
-                   :app.specs/line-color
-                   :app.specs/line-width]))
-
-(defui Branch*
+(defui Branch
   "Renders a single tree branch as two SVG lines: a horizontal segment
   (the branch itself) and a vertical connector to the parent node.
 
-  Props (see `:app.specs/branch-props`):
+  Props:
   - `:x`, `:y`             - endpoint (child) coordinates
   - `:parent-x`, `:parent-y` - start (parent) coordinates
   - `:line-color`          - stroke color string
@@ -44,36 +33,7 @@
      ;; Vertical connector to siblings
      ($ :line {:x1 parent-x :y1 parent-y :x2 parent-x :y2 y :stroke line-color :stroke-width line-width})))
 
-(defui-with-spec Branch
-  [{:spec :app.specs/branch-props :props props}]
-  ($ Branch* props))
-#_(def Branch Branch*)
-
-(s/def :app.specs/tree-node-props
-  (s/keys :req-un [:app.specs/node
-                   :app.specs/parent-x
-                   :app.specs/parent-y
-                   :app.specs/x-scale
-                   :app.specs/y-scale
-                   :app.specs/show-internal-markers
-                   :app.specs/marker-radius
-                   :app.specs/marker-fill
-                   :app.specs/show-distance-from-origin
-                   :app.specs/scale-origin
-                   :app.specs/max-depth]
-          :opt-un [:app.specs/highlights
-                   :app.specs/selected-ids
-                   :app.specs/on-toggle-selection
-                   :app.specs/on-select-subtree
-                   :app.specs/active-reference-node-id
-                   :app.specs/on-set-reroot-node
-                   :app.specs/branch-length-mult
-                   :app.specs/node-distances
-                   :app.specs/align-leaf-labels]))
-
-(declare TreeNode)
-
-(defui TreeNode*
+(defui TreeNode
   "Recursively renders a tree node and all its descendants as SVG.
 
   Draws the branch connecting this node to its parent, renders a
@@ -92,7 +52,7 @@
      selection ring stroke
   3. **Default** — standard marker fill and radius
 
-  Props (see `:app.specs/tree-node-props`):
+  Props:
   - `:node`                   - positioned tree node map
   - `:parent-x`               - parent's x-coordinate (unscaled)
   - `:parent-y`               - parent's y-coordinate (unscaled)
@@ -275,38 +235,13 @@
                       :on-select-subtree on-select-subtree
                       :align-leaf-labels align-leaf-labels})))))
 
-(defui-with-spec TreeNode
-  [{:spec :app.specs/tree-node-props :props props}]
-  ($ TreeNode* props))
-#_(def TreeNode TreeNode*)
-
-(s/def :app.specs/phylogenetic-tree-props
-  (s/keys :req-un [:app.specs/tree
-                   :app.specs/x-scale
-                   :app.specs/y-scale
-                   :app.specs/show-internal-markers
-                   :app.specs/marker-radius
-                   :app.specs/marker-fill
-                   :app.specs/show-distance-from-origin
-                   :app.specs/scale-origin
-                   :app.specs/max-depth]
-          :opt-un [:app.specs/highlights
-                   :app.specs/selected-ids
-                   :app.specs/on-toggle-selection
-                   :app.specs/on-select-subtree
-                   :app.specs/active-reference-node-id
-                   :app.specs/on-set-reroot-node
-                   :app.specs/branch-length-mult
-                   :app.specs/node-distances
-                   :app.specs/align-leaf-labels]))
-
-(defui PhylogeneticTree*
+(defui PhylogeneticTree
   "Renders the phylogenetic tree as a positioned SVG group.
 
   A thin wrapper that places a `<g>` with the standard SVG padding
   transform and delegates recursive node rendering to [[TreeNode]].
 
-  Props (see `:app.specs/phylogenetic-tree-props`):
+  Props:
   - `:tree`                   - positioned root node (recursive map)
   - `:x-scale`                - horizontal scaling factor
   - `:y-scale`                - vertical tip spacing
@@ -345,8 +280,3 @@
                   :on-toggle-selection on-toggle-selection
                   :on-select-subtree on-select-subtree
                   :align-leaf-labels align-leaf-labels})))
-
-(defui-with-spec PhylogeneticTree
-  [{:spec :app.specs/phylogenetic-tree-props :props props}]
-  ($ PhylogeneticTree* props))
-#_(def PhylogeneticTree PhylogeneticTree*)

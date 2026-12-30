@@ -1,9 +1,8 @@
 (ns app.import.nextstrain
   "Parser for Nextstrain JSON exports.
 
-  Extracts the 'tree' object and converts it into both a Newick string
-  (for display/export) and a parsed tree map (for direct positioning,
-  avoiding a redundant Newick parse round-trip)."
+  Extracts the 'tree' object and converts it into the app's tree map
+  (see `:app.specs/tree-node`)."
   (:require [clojure.string :as str]))
 
 (defn- parse-div
@@ -45,39 +44,11 @@
      :branch-length branch-length
      :children children}))
 
-(defn- escape-name
-  "Escapes a node name for Newick when it contains special characters."
-  [name]
-  (when (some? name)
-    (if (re-find #"[\s\(\)\:,;]" name)
-      (str "'" (str/replace name #"'" "''") "'")
-      name)))
-
-(defn- format-branch-length
-  "Formats branch length for Newick output."
-  [len]
-  (when (number? len)
-    (str ":" (str len))))
-
-(defn- tree->newick
-  "Serializes a tree map into a Newick string."
-  [node]
-  (let [children (:children node)
-        children-str (when (seq children)
-                       (str "(" (str/join "," (map tree->newick children)) ")"))
-        name-str (escape-name (:name node))
-        len-str (format-branch-length (:branch-length node))]
-    (str (or children-str "")
-         (or name-str "")
-         (or len-str ""))))
-
 (defn parse-nextstrain-json
-  "Parses Nextstrain JSON and returns a map with tree data when successful.
+  "Parses Nextstrain JSON and returns a map with the tree when successful.
 
-  Returns:
-  - `:newick-str`   - Newick serialization (for display/export)
-  - `:parsed-tree`  - tree map ready for [[tree/position-tree]], avoiding
-                      the wasteful Newick → parse round-trip
+  Returns `{:tree tree-map}`, `{:error :invalid-json}` when the input is
+  not valid JSON, or nil when there is no tree in it.
 
   Expected shape: top-level object with a 'tree' field. Each node should
   have optional :name, :node_attrs {:div ...}, and :children."
@@ -87,8 +58,6 @@
       (let [parsed (js->clj (js/JSON.parse json-str) :keywordize-keys true)
             tree (:tree parsed)]
         (when (map? tree)
-          (let [tree-map (to-tree-map tree nil true)]
-            {:newick-str  (str (tree->newick tree-map) ";")
-             :parsed-tree tree-map})))
+          {:tree (to-tree-map tree nil true)}))
       (catch :default _err
         {:error :invalid-json}))))

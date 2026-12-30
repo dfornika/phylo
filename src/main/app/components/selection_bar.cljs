@@ -5,7 +5,7 @@
   the current selection count, a color picker for choosing a brush
   color, and buttons to assign/clear colors on selected rows.
 
-  Reads state from React context via [[app.state/use-app-state]]."
+  Reads state via [[app.state/use-app-state]]."
   (:require [uix.core :as uix :refer [defui $]]
             [app.csv :as csv]
             [app.io :as io]
@@ -30,17 +30,14 @@
   - **Select All** — Selects all leaf nodes
   - **Select None** —  Clears all selections
 
-  Reads all state from context. Accepts optional `:max-panel-height` for expand."
+  Reads all state via [[app.state/use-app-state]]. Accepts optional `:max-panel-height` for expand."
   [{:keys [max-panel-height]}]
-  (let [{:keys [selected-ids highlights set-highlights!
-                highlight-color set-highlight-color!
+  (let [{:keys [selected-ids highlights highlight-color
                 color-by-enabled? color-by-field color-by-palette color-by-type-override
-                set-color-by-enabled! set-color-by-field! set-color-by-palette! set-color-by-type-override!
-                metadata-rows active-cols set-selected-ids!
-                metadata-panel-collapsed set-metadata-panel-collapsed!
-                metadata-panel-height metadata-panel-last-drag-height
-                legend-visible? set-legend-visible!
-                set-metadata-panel-height!]} (state/use-app-state)
+                metadata-rows active-cols
+                metadata-panel-collapsed metadata-panel-height
+                metadata-panel-last-drag-height
+                legend-visible?]} (state/use-app-state)
         n-selected (count selected-ids)
         n-highlighted (count highlights)
         button-style {:font-size "11px" :padding "3px 10px"
@@ -100,7 +97,7 @@
                      :checked (boolean (and color-by-enabled? field-key))
                      :disabled (not (seq field-cols))
                      :on-change (fn [e]
-                                  (set-color-by-enabled! (.. e -target -checked)))})
+                                  (state/set-value! :color-by-enabled? (.. e -target -checked)))})
           "Auto color")
        ($ :label {:style {:font-size "11px" :display "flex" :align-items "center" :gap "4px"}}
           "Field:"
@@ -108,15 +105,10 @@
                       :disabled (not (seq field-cols))
                       :on-change (fn [e]
                                    (let [v (.. e -target -value)]
-                                     (if (seq v)
-                                       (do
-                                         (set-color-by-field! (keyword v))
-                                         (set-color-by-enabled! true)
-                                         (set-color-by-type-override! :auto))
-                                       (do
-                                         (set-color-by-field! nil)
-                                         (set-color-by-enabled! false)
-                                         (set-color-by-type-override! :auto)))))
+                                     (swap! state/!state assoc
+                                            :color-by-field (when (seq v) (keyword v))
+                                            :color-by-enabled? (boolean (seq v))
+                                            :color-by-type-override :auto)))
                       :style select-style}
              ($ :option {:value ""} "None")
              (for [{:keys [key label]} field-cols]
@@ -128,7 +120,7 @@
                         :disabled (not field-key)
                         :on-change (fn [e]
                                      (let [v (.. e -target -value)]
-                                       (set-color-by-type-override! (keyword v))))
+                                       (state/set-value! :color-by-type-override (keyword v))))
                         :style select-style}
                ($ :option {:value "auto"} "Auto")
                ($ :option {:value "categorical"} "Categorical")
@@ -144,7 +136,7 @@
                       :on-change (fn [e]
                                    (let [v (.. e -target -value)]
                                      (when (seq v)
-                                       (set-color-by-palette! (keyword v)))))
+                                       (state/set-value! :color-by-palette (keyword v)))))
                       :style select-style}
              (for [{:keys [id label]} palette-options]
                ($ :option {:key (name id) :value (name id)} label))))
@@ -154,7 +146,7 @@
           ($ :input {:type "checkbox"
                      :checked (boolean legend-visible?)
                      :on-change (fn [e]
-                                  (set-legend-visible! (.. e -target -checked)))})
+                                  (state/set-value! :legend-visible? (.. e -target -checked)))})
           "Show Legend")
        ($ :div {:style {:height "16px" :border-left "1px solid #ccd"}})
        ;; Color picker
@@ -162,7 +154,7 @@
           "Color:"
           ($ :input {:type "color"
                      :value highlight-color
-                     :on-change (fn [e] (set-highlight-color! (.. e -target -value)))
+                     :on-change (fn [e] (state/set-value! :highlight-color (.. e -target -value)))
                      :style {:width "28px" :height "22px" :border "none"
                              :padding "0" :cursor "pointer"}}))
 
@@ -173,10 +165,9 @@
                    :disabled (zero? n-selected)
                    :on-click (fn [_]
                                (when (pos? n-selected)
-                                 (set-highlights!
-                                  (into highlights
-                                        (map (fn [id] [id highlight-color]))
-                                        selected-ids))))}
+                                 (state/update-value! :highlights into
+                                                      (map (fn [id] [id highlight-color]))
+                                                      selected-ids)))}
           "Assign Color")
        ;; Clear color on selection
        ($ :button {:style (merge button-style
@@ -185,15 +176,14 @@
                    :disabled (zero? n-selected)
                    :on-click (fn [_]
                                (when (pos? n-selected)
-                                 (set-highlights!
-                                  (apply dissoc highlights selected-ids))))}
+                                 (state/update-value! :highlights #(apply dissoc % selected-ids))))}
           "Clear Color")
        ;; Clear all highlights
        ($ :button {:style (merge button-style
                                  (when (zero? n-highlighted)
                                    {:opacity "0.5" :cursor "default"}))
                    :disabled (zero? n-highlighted)
-                   :on-click (fn [_] (set-highlights! {}))}
+                   :on-click (fn [_] (state/set-value! :highlights {}))}
           "Clear All Colors")
 
        ;; Selection shortcuts
@@ -203,13 +193,13 @@
                    :disabled select-all-disabled?
                    :on-click (fn [_]
                                (when (seq all-ids)
-                                 (set-selected-ids! all-ids)))}
+                                 (state/set-value! :selected-ids all-ids)))}
           "Select All")
        ($ :button {:style (merge button-style
                                  (when select-none-disabled?
                                    {:opacity "0.5" :cursor "default"}))
                    :disabled select-none-disabled?
-                   :on-click (fn [_] (set-selected-ids! #{}))}
+                   :on-click (fn [_] (state/set-value! :selected-ids #{}))}
           "Select None")
 
        ;; Minimize/restore/maximize controls (far right)
@@ -236,7 +226,7 @@
                                       {:opacity "0.4" :cursor "default"}))
                       :title "Collapse metadata grid"
                       :disabled metadata-panel-collapsed
-                      :on-click (fn [_] (set-metadata-panel-collapsed! true))}
+                      :on-click (fn [_] (state/set-value! :metadata-panel-collapsed true))}
              "▼")
           ($ :button {:style (merge icon-button-style
                                     (when restore-disabled?
@@ -245,8 +235,8 @@
                       :disabled restore-disabled?
                       :on-click (fn [_]
                                   (when (pos? restore-target)
-                                    (set-metadata-panel-height! restore-target)
-                                    (set-metadata-panel-collapsed! false)))}
+                                    (state/set-value! :metadata-panel-height restore-target)
+                                    (state/set-value! :metadata-panel-collapsed false)))}
              "●")
           ($ :button {:style (merge icon-button-style
                                     (when maximize-disabled?
@@ -255,6 +245,6 @@
                       :disabled maximize-disabled?
                       :on-click (fn [_]
                                   (when (pos? max-panel-height)
-                                    (set-metadata-panel-height! max-panel-height)
-                                    (set-metadata-panel-collapsed! false)))}
+                                    (state/set-value! :metadata-panel-height max-panel-height)
+                                    (state/set-value! :metadata-panel-collapsed false)))}
              "▲")))))

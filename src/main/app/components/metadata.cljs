@@ -3,14 +3,11 @@
 
   Contains [[StickyHeader]], [[MetadataColumn]], and [[MetadataTable]] —
   the components that render CSV/TSV metadata alongside the phylogenetic
-  tree. All data arrives via props; these components do not access
-  React context."
-  (:require [cljs.spec.alpha :as s]
-            [uix.core :as uix :refer [defui $]]
+  tree. All data arrives via props; these components do not read
+  app state."
+  (:require [uix.core :as uix :refer [defui $]]
             [app.layout :refer [LAYOUT compute-col-gaps]]
-            [app.scale :as scale]
-            [app.specs :as specs])
-  (:require-macros [app.specs :refer [defui-with-spec]]))
+            [app.scale :as scale]))
 
 (def ^:private left-shift-max
   "Maximum allowed left shift (px)."
@@ -44,23 +41,10 @@
   "Maximum tree-metadata gap (px)."
   200)
 
-(s/def :app.specs/sticky-header-props
-  (s/keys :req-un [:app.specs/columns
-                   :app.specs/start-offset
-                   :app.specs/max-depth
-                   :app.specs/x-scale
-                   :app.specs/scale-origin
-                   :app.specs/left-shift-px
-                   :app.specs/tree-metadata-gap-px
-                   :app.specs/set-left-shift-px!
-                   :app.specs/set-tree-metadata-gap-px!
-                   :app.specs/set-active-cols!]
-          :opt-un [:app.specs/sticky-header-width]))
-
-(defui StickyHeader*
+(defui StickyHeader
   "Renders a sticky header row displaying metadata column labels.
 
-  Props (see `:app.specs/sticky-header-props`):
+  Props:
   - `:columns`      - seq of column config maps with `:key`, `:label`, `:width`
   - `:start-offset` - pixel offset where metadata columns begin
   - `:col-spacing`  - extra horizontal gap between columns (default 0)
@@ -248,27 +232,14 @@
                                            (reset! col-dragging-ref key)
                                            (reset! col-start-x-ref (.-clientX e))
                                            (reset! col-start-spacing-ref (or spacing 0)))}))))))))
-(defui-with-spec StickyHeader
-  [{:spec :app.specs/sticky-header-props :props props}]
-  ($ StickyHeader* props))
-#_(def StickyHeader StickyHeader*)
 
-(s/def :app.specs/metadata-column-props
-  (s/keys :req-un [:app.specs/tips
-                   :app.specs/x-offset
-                   :app.specs/y-scale
-                   :app.specs/column-key
-                   :app.specs/column-label
-                   :app.specs/cell-height
-                   :app.specs/col-width]))
-
-(defui MetadataColumn*
+(defui MetadataColumn
   "Renders one column of metadata values as SVG text elements,
   with an in-SVG header label and subtle cell borders.
 
   Each value is vertically aligned with its corresponding tree tip.
 
-  Props (see `::app.specs/metadata-column-props`):
+  Props:
   - `:tips`         - positioned leaf nodes with merged `:metadata`
   - `:x-offset`     - horizontal pixel position for this column
   - `:y-scale`      - vertical spacing multiplier
@@ -306,22 +277,10 @@
                                 :font-size "12px"}}
                  (get-in tip [:metadata column-key] "N/A"))))))))
 
-(defui-with-spec MetadataColumn
-  [{:spec :app.specs/metadata-column-props :props props}]
-  ($ MetadataColumn* props))
-#_(def MetadataColumn MetadataColumn*r*)
-
-(s/def :app.specs/metadata-table-props
-  (s/keys :req-un [:app.specs/active-cols
-                   :app.specs/tips
-                   :app.specs/start-offset
-                   :app.specs/y-scale
-                   :app.specs/col-spacing]))
-
-(defui MetadataTable*
+(defui MetadataTable
   "Renders all metadata columns as a group, computing per-column offsets.
 
-  Props (see `::app.specs/metadata-table-props`):
+  Props:
   - `:active-cols`      - vector of column config maps
   - `:tips`             - positioned leaf nodes with merged metadata
   - `:start-offset`     - pixel x where metadata columns begin
@@ -357,7 +316,3 @@
                                  :cell-height y-scale
                                  :col-width (+ (:width col) col-gap)})))
           active-cols)))))
-
-(defui-with-spec MetadataTable
-  [{:spec :app.specs/metadata-table-props :props props}]
-  ($ MetadataTable* props))
