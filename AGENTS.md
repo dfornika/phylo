@@ -78,6 +78,7 @@ src/test/app/
   export_html_test.cljs       — HTML export of full offline app
   generative_test.cljs        — Property-based tests (defspec) and stest/check tests
   generators.cljs             — Shared test.check generators for property-based tests
+  layout_test.cljs            — Legend placement and SVG height
   newick_test.cljs            — Newick parser tests (tokenize, newick->map)
   nextstrain_import_test.cljs — Import of trees from Nextstrain JSON files
   scale_test.cljs             — Dynamic scale bar major/minor ticks
@@ -167,6 +168,7 @@ git push --set-upstream origin feature-name
 - **csv_test:** Delimiter detection, quote stripping, column header generation, `parse-metadata` output shape
 - **tree_test:** `count-tips`, `assign-y-coords`, `assign-x-coords`, `get-max-x`, `get-leaves`, `calculate-scale-unit`, `get-ticks`, edge cases
 - **color_test:** Palette helpers, gradient/legend builders, `build-color-map`
+- **layout_test:** `legend-placement` limits and SVG height
 - **date_test:** Date parsing, normalization, epoch conversion
 - **scale_test:** Scale tick calculation, major/minor ticks
 - **state_test:** State transitions (`load-tree`, `reroot`, `ladderize`), export/import round-trip, opening version 1 exports
